@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import * as SecureStore from 'expo-secure-store'; // <-- Added SecureStore
+import * as SecureStore from 'expo-secure-store';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -16,27 +16,22 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-// Importing from your Data folder
 import { Course, fetchCourses } from '../../../Data/coursedata';
 
 export default function HomeScreen() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
-  const [userName, setUserName] = useState('User'); // <-- Added state for user name
+  const [userName, setUserName] = useState('User');
 
   useEffect(() => {
     async function loadData() {
       try {
-        // 1. Get the user's name from Secure Store
         const savedName = await SecureStore.getItemAsync('userName');
-        if (savedName) {
-          setUserName(savedName);
-        }
+        if (savedName) setUserName(savedName);
       } catch (e) {
         console.log("Could not load user name");
       }
 
-      // 2. Get the courses
       const data = await fetchCourses();
       setCourses(data);
       setLoading(false);
@@ -52,8 +47,6 @@ export default function HomeScreen() {
         
         {/* Top Header */}
         <View style={styles.header}>
-          
-          {/* Wrapped User Info in TouchableOpacity to navigate to login */}
           <TouchableOpacity 
             style={styles.userInfo} 
             onPress={() => router.push('/auth/login')}
@@ -64,7 +57,6 @@ export default function HomeScreen() {
               style={styles.avatar} 
             />
             <View style={styles.userTextContainer}>
-              {/* Displays the dynamic username */}
               <Text style={styles.userName}>{userName}</Text>
               <View style={styles.gamerscoreContainer}>
                 <View style={styles.gBadge}>
@@ -111,7 +103,12 @@ export default function HomeScreen() {
             contentContainerStyle={styles.heroScrollContent}
           >
             {courses.map((course, index) => (
-              <View key={course.id || index} style={styles.heroCard}>
+              <TouchableOpacity 
+                key={course.id || index} 
+                style={styles.heroCard}
+                activeOpacity={0.8}
+                onPress={() => router.push(`/course/${course.slug}`)} // <-- Navigation added
+              >
                 <Image 
                   source={
                     course.image 
@@ -126,7 +123,7 @@ export default function HomeScreen() {
                     {course.level_label || "Learn More"}
                   </Text>
                 </View>
-              </View>
+              </TouchableOpacity>
             ))}
           </ScrollView>
         )}
@@ -144,7 +141,12 @@ export default function HomeScreen() {
         <Text style={styles.sectionTitle}>Continue learning</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
           {courses.slice(0, 5).map((course, index) => (
-            <TouchableOpacity key={`continue-${course.id || index}`} style={styles.gameCard}>
+            <TouchableOpacity 
+              key={`continue-${course.id || index}`} 
+              style={styles.gameCard}
+              activeOpacity={0.8}
+              onPress={() => router.push(`/course/${course.slug}`)} // <-- Navigation added
+            >
               <Image 
                 source={course.image ? { uri: course.image } : require('../../../assets/images/picha.jpg')} 
                 style={styles.gameImage} 
@@ -275,10 +277,10 @@ const styles = StyleSheet.create({
   },
   heroScrollContent: {
     paddingHorizontal: 16,
-    gap: 16, 
+    gap: 16,
   },
   heroCard: {
-    width: 300, 
+    width: 300,
     height: 400,
     borderRadius: 16,
     overflow: 'hidden',
@@ -363,7 +365,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     padding: 8,
-    backgroundColor: 'rgba(0,0,0,0.6)', 
+    backgroundColor: 'rgba(0,0,0,0.6)',
   },
   cardTitle: {
     color: '#fff',

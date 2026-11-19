@@ -89,7 +89,7 @@ export default function LoginScreen() {
           {/* Logo and Header */}
           <View style={styles.header}>
             <Image 
-              source={require('../../../assets/images/picha.jpg')} 
+              source={require('../../../assets/images/kalro.png')} 
               style={styles.logo} 
               resizeMode="contain"
             />
