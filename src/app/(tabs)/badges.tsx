@@ -22,7 +22,7 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View style={styles.userInfo}>
             <Image 
-              source={require('../../assets/images/kalro.png')} 
+              source={require('../../../assets/images/kalro.png')} 
               style={styles.avatar} 
             />
             <View style={styles.userTextContainer}>
@@ -63,7 +63,7 @@ export default function HomeScreen() {
         <View style={styles.heroCard}>
           <Image 
             //source={{ uri: '../../assets/images/picha.JPG' }} 
-            source={require('../../assets/images/picha.jpg')} 
+            source={require('../../../assets/images/picha.jpg')} 
             style={styles.heroImage} 
           />
           <View style={styles.heroTextContainer}>

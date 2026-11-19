@@ -14,7 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 // Importing from your Data folder
-import { Course, fetchCourses } from '../../Data/coursedata';
+import { Course, fetchCourses } from '../../../Data/coursedata';
 
 export default function CoursesScreen() {
   const [courses, setCourses] = useState<Course[]>([]);
@@ -52,7 +52,7 @@ export default function CoursesScreen() {
         <View style={styles.header}>
           <View style={styles.headerLeft}>
             <Image 
-              source={require('../../assets/images/kalro.png')} 
+              source={require('../../../assets/images/kalro.png')} 
               style={styles.avatar} 
             />
             <Text style={styles.headerTitle}>Courses</Text>
@@ -79,7 +79,7 @@ export default function CoursesScreen() {
             {/* Main Hero Card */}
             <TouchableOpacity style={styles.heroCard}>
               <Image 
-                source={featuredCourse.image ? { uri: featuredCourse.image } : require('../../assets/images/picha.jpg')} 
+                source={featuredCourse.image ? { uri: featuredCourse.image } : require('../../../assets/images/picha.jpg')} 
                 style={styles.heroImage} 
               />
               <View style={styles.heroTextContainer}>
@@ -92,7 +92,7 @@ export default function CoursesScreen() {
             {courses[1] && (
               <TouchableOpacity style={styles.heroCard}>
                 <Image 
-                  source={courses[1].image ? { uri: courses[1].image } : require('../../assets/images/picha.jpg')} 
+                  source={courses[1].image ? { uri: courses[1].image } : require('../../../assets/images/picha.jpg')} 
                   style={styles.heroImage} 
                 />
               </TouchableOpacity>
@@ -113,7 +113,7 @@ export default function CoursesScreen() {
             <TouchableOpacity key={course.id} style={styles.card}>
               <View style={styles.imageContainer}>
                 <Image 
-                  source={course.image ? { uri: course.image } : require('../../assets/images/picha.jpg')} 
+                  source={course.image ? { uri: course.image } : require('../../../assets/images/picha.jpg')} 
                   style={styles.cardImage} 
                 />
                 {/* Level Badge */}
@@ -148,7 +148,7 @@ export default function CoursesScreen() {
             <TouchableOpacity key={course.id} style={styles.card}>
               <View style={styles.imageContainer}>
                 <Image 
-                  source={course.image ? { uri: course.image } : require('../../assets/images/picha.jpg')} 
+                  source={course.image ? { uri: course.image } : require('../../../assets/images/picha.jpg')} 
                   style={styles.cardImage} 
                 />
               </View>

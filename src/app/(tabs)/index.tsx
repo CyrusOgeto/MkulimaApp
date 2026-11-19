@@ -1,5 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router'; // <-- Added router
+import { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Platform,
   ScrollView,
@@ -12,17 +15,39 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+// Importing from your Data folder
+import { Course, fetchCourses } from '../../../Data/coursedata';
+
 export default function HomeScreen() {
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    async function loadData() {
+      const data = await fetchCourses();
+      setCourses(data);
+      setLoading(false);
+    }
+    loadData();
+  }, []);
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" />
       
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        
         {/* Top Header */}
         <View style={styles.header}>
-          <View style={styles.userInfo}>
+          
+          {/* Wrapped User Info in TouchableOpacity to navigate to login */}
+          <TouchableOpacity 
+            style={styles.userInfo} 
+            onPress={() => router.push('/auth/login')}
+            activeOpacity={0.7}
+          >
             <Image 
-              source={require('../../assets/images/kalro.png')} 
+              source={require('../../../assets/images/kalro.png')} 
               style={styles.avatar} 
             />
             <View style={styles.userTextContainer}>
@@ -34,7 +59,7 @@ export default function HomeScreen() {
                 <Text style={styles.scoreText}>140</Text>
               </View>
             </View>
-          </View>
+          </TouchableOpacity>
           
           <View style={styles.headerIcons}>
             <TouchableOpacity style={styles.iconButton}>
@@ -59,21 +84,40 @@ export default function HomeScreen() {
           />
         </View>
 
-        {/* Hero Card */}
-        <View style={styles.heroCard}>
-          <Image 
-            //source={{ uri: '../../assets/images/picha.JPG' }} 
-            source={require('../../assets/images/picha.jpg')} 
-            style={styles.heroImage} 
-          />
-          <View style={styles.heroTextContainer}>
-            <Text style={styles.heroTitle}>Dairy Cattle</Text>
-            <Text style={styles.heroSubtitle}>Learn More</Text>
+        {/* Hero Cards (Horizontal Scroll) */}
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color="#fff" />
           </View>
-        </View>
-        
+        ) : (
+          <ScrollView 
+            horizontal 
+            showsHorizontalScrollIndicator={false} 
+            style={styles.heroScrollView}
+            contentContainerStyle={styles.heroScrollContent}
+          >
+            {courses.map((course, index) => (
+              <View key={course.id || index} style={styles.heroCard}>
+                <Image 
+                  source={
+                    course.image 
+                      ? { uri: course.image } 
+                      : require('../../../assets/images/picha.jpg')
+                  } 
+                  style={styles.heroImage} 
+                />
+                <View style={styles.heroTextContainer}>
+                  <Text style={styles.heroTitle}>{course.title}</Text>
+                  <Text style={styles.heroSubtitle}>
+                    {course.level_label || "Learn More"}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+        )}
 
-        {/* Xbox Game Pass Banner */}
+        {/* KALRO Banner */}
         <TouchableOpacity style={styles.gamePassBanner}>
           <View style={styles.gamePassHeader}>
             <Ionicons name="bulb" size={24} color="#fff" />
@@ -82,18 +126,20 @@ export default function HomeScreen() {
           <Text style={styles.gamePassSubtitle}>Join over thousands of trainees</Text>
         </TouchableOpacity>
 
-        {/* Jump Back In Section */}
+        {/* Continue Learning Section */}
         <Text style={styles.sectionTitle}>Continue learning</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
-          <TouchableOpacity style={styles.gameCard}>
-            <Image source={{ uri: 'https://upload.wikimedia.org/wikipedia/en/2/22/Far_Cry_6_cover_art.jpg' }} style={styles.gameImage} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.gameCard}>
-            <Image source={{ uri: 'https://upload.wikimedia.org/wikipedia/en/0/05/Metro_2033_box_art.jpg' }} style={styles.gameImage} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.gameCard}>
-            <Image source={{ uri: 'https://upload.wikimedia.org/wikipedia/en/7/7e/FIFA_23_Cover.jpg' }} style={styles.gameImage} />
-          </TouchableOpacity>
+          {courses.slice(0, 5).map((course, index) => (
+            <TouchableOpacity key={`continue-${course.id || index}`} style={styles.gameCard}>
+              <Image 
+                source={course.image ? { uri: course.image } : require('../../../assets/images/picha.jpg')} 
+                style={styles.gameImage} 
+              />
+              <View style={styles.cardOverlay}>
+                <Text style={styles.cardTitle} numberOfLines={1}>{course.title}</Text>
+              </View>
+            </TouchableOpacity>
+          ))}
         </ScrollView>
       </ScrollView>
     </SafeAreaView>
@@ -106,7 +152,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#121212',
   },
   scrollContent: {
-    paddingHorizontal: 16,
     paddingTop: Platform.OS === 'android' ? 40 : 10,
     paddingBottom: 20, 
   },
@@ -115,6 +160,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 16,
+    paddingHorizontal: 16,
   },
   userInfo: {
     flexDirection: 'row',
@@ -193,6 +239,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     height: 44,
     marginBottom: 20,
+    marginHorizontal: 16,
     borderWidth: 1,
     borderColor: '#333',
   },
@@ -204,11 +251,23 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 15,
   },
+  loadingContainer: {
+    height: 300,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  heroScrollView: {
+    marginBottom: 16,
+  },
+  heroScrollContent: {
+    paddingHorizontal: 16,
+    gap: 16, // Adds space between cards
+  },
   heroCard: {
+    width: 300, // Adjusted width so you can see the next card peeking
+    height: 400,
     borderRadius: 16,
     overflow: 'hidden',
-    height: 400,
-    marginBottom: 16,
     position: 'relative',
   },
   heroImage: {
@@ -220,6 +279,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 20,
     left: 20,
+    right: 20,
   },
   heroTitle: {
     color: '#fff',
@@ -242,6 +302,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 16,
     marginBottom: 24,
+    marginHorizontal: 16,
     overflow: 'hidden',
   },
   gamePassHeader: {
@@ -264,9 +325,9 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: 'bold',
     marginBottom: 12,
+    paddingHorizontal: 16,
   },
   horizontalScroll: {
-    marginHorizontal: -16,
     paddingHorizontal: 16,
   },
   gameCard: {
@@ -275,10 +336,24 @@ const styles = StyleSheet.create({
     marginRight: 12,
     borderRadius: 8,
     overflow: 'hidden',
+    position: 'relative',
   },
   gameImage: {
     width: '100%',
     height: '100%',
     resizeMode: 'cover',
   },
+  cardOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    padding: 8,
+    backgroundColor: 'rgba(0,0,0,0.6)', // Dark gradient at the bottom for text readability
+  },
+  cardTitle: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: 'bold',
+  }
 });
