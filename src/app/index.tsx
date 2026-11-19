@@ -1,98 +1,284 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  Image,
+  Platform,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
 
 export default function HomeScreen() {
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="light-content" />
+      
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {/* Top Header */}
+        <View style={styles.header}>
+          <View style={styles.userInfo}>
+            <Image 
+              source={require('../../assets/images/kalro.png')} 
+              style={styles.avatar} 
+            />
+            <View style={styles.userTextContainer}>
+              <Text style={styles.userName}>Cyrus Ogeto</Text>
+              <View style={styles.gamerscoreContainer}>
+                <View style={styles.gBadge}>
+                  <Text style={styles.gText}>G</Text>
+                </View>
+                <Text style={styles.scoreText}>140</Text>
+              </View>
+            </View>
+          </View>
+          
+          <View style={styles.headerIcons}>
+            <TouchableOpacity style={styles.iconButton}>
+              <Ionicons name="phone-portrait-outline" size={20} color="#fff" />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.iconButton}>
+              <Ionicons name="notifications-outline" size={20} color="#fff" />
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>2</Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
+        {/* Search Bar */}
+        <View style={styles.searchContainer}>
+          <Ionicons name="search" size={20} color="#a0a0a0" style={styles.searchIcon} />
+          <TextInput 
+            style={styles.searchInput}
+            placeholder="Search by crop, livestock or topic"
+            placeholderTextColor="#a0a0a0"
           />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+        </View>
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+        {/* Hero Card */}
+        <View style={styles.heroCard}>
+          <Image 
+            //source={{ uri: '../../assets/images/picha.JPG' }} 
+            source={require('../../assets/images/picha.jpg')} 
+            style={styles.heroImage} 
+          />
+          <View style={styles.heroTextContainer}>
+            <Text style={styles.heroTitle}>Dairy Cattle</Text>
+            <Text style={styles.heroSubtitle}>Learn More</Text>
+          </View>
+        </View>
+        
+
+        {/* Xbox Game Pass Banner */}
+        <TouchableOpacity style={styles.gamePassBanner}>
+          <View style={styles.gamePassHeader}>
+            <Ionicons name="bulb" size={24} color="#fff" />
+            <Text style={styles.gamePassTitle}>Ready to grow with KALRO?</Text>
+          </View>
+          <Text style={styles.gamePassSubtitle}>Join over thousands of trainees</Text>
+        </TouchableOpacity>
+
+        {/* Jump Back In Section */}
+        <Text style={styles.sectionTitle}>Continue learning</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
+          <TouchableOpacity style={styles.gameCard}>
+            <Image source={{ uri: 'https://upload.wikimedia.org/wikipedia/en/2/22/Far_Cry_6_cover_art.jpg' }} style={styles.gameImage} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.gameCard}>
+            <Image source={{ uri: 'https://upload.wikimedia.org/wikipedia/en/0/05/Metro_2033_box_art.jpg' }} style={styles.gameImage} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.gameCard}>
+            <Image source={{ uri: 'https://upload.wikimedia.org/wikipedia/en/7/7e/FIFA_23_Cover.jpg' }} style={styles.gameImage} />
+          </TouchableOpacity>
+        </ScrollView>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#121212',
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === 'android' ? 40 : 10,
+    paddingBottom: 20, 
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  userInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#333',
+  },
+  userTextContainer: {
+    marginLeft: 10,
+  },
+  userName: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  gamerscoreContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  gBadge: {
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    width: 16,
+    height: 16,
+    alignItems: 'center',
     justifyContent: 'center',
+    marginRight: 4,
+  },
+  gText: {
+    color: '#000',
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+  scoreText: {
+    color: '#a0a0a0',
+    fontSize: 12,
+  },
+  headerIcons: {
     flexDirection: 'row',
   },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+  iconButton: {
+    backgroundColor: '#2a2a2a',
+    padding: 10,
+    borderRadius: 10,
+    marginLeft: 10,
+    position: 'relative',
   },
-  heroSection: {
+  badge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    backgroundColor: '#107C10',
+    borderRadius: 10,
+    width: 18,
+    height: 18,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#121212',
+  },
+  badgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1f1f1f',
+    borderRadius: 25,
+    paddingHorizontal: 15,
+    height: 44,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  searchIcon: {
+    marginRight: 10,
+  },
+  searchInput: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+    color: '#fff',
+    fontSize: 15,
   },
-  title: {
-    textAlign: 'center',
+  heroCard: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    height: 400,
+    marginBottom: 16,
+    position: 'relative',
   },
-  code: {
-    textTransform: 'uppercase',
+  heroImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  heroTextContainer: {
+    position: 'absolute',
+    bottom: 20,
+    left: 20,
+  },
+  heroTitle: {
+    color: '#fff',
+    fontSize: 22,
+    fontWeight: 'bold',
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 5,
+  },
+  heroSubtitle: {
+    color: '#e0e0e0',
+    fontSize: 14,
+    marginTop: 4,
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 5,
+  },
+  gamePassBanner: {
+    backgroundColor: '#1a2639',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 24,
+    overflow: 'hidden',
+  },
+  gamePassHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  gamePassTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginLeft: 8,
+  },
+  gamePassSubtitle: {
+    color: '#a0a0a0',
+    fontSize: 14,
+  },
+  sectionTitle: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginBottom: 12,
+  },
+  horizontalScroll: {
+    marginHorizontal: -16,
+    paddingHorizontal: 16,
+  },
+  gameCard: {
+    width: 140,
+    height: 200,
+    marginRight: 12,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  gameImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
   },
 });
