@@ -1,100 +1,167 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Platform,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-export default function HomeScreen() {
+// Importing from your Data folder
+import { Course, fetchCourses } from '../../Data/coursedata';
+
+export default function CoursesScreen() {
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    async function loadData() {
+      const data = await fetchCourses();
+      setCourses(data);
+      setLoading(false);
+    }
+    loadData();
+  }, []);
+
+  if (loading) {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <ActivityIndicator size="large" color="#fff" />
+      </View>
+    );
+  }
+
+  // Split data for the different sections
+  const featuredCourse = courses[0];
+  const gameDeals = courses.slice(1, 4); 
+  const newGames = courses.slice(4, 8);  
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" />
       
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        
         {/* Top Header */}
         <View style={styles.header}>
-          <View style={styles.userInfo}>
+          <View style={styles.headerLeft}>
             <Image 
               source={require('../../assets/images/kalro.png')} 
               style={styles.avatar} 
             />
-            <View style={styles.userTextContainer}>
-              <Text style={styles.userName}>Cyrus Ogeto</Text>
-              <View style={styles.gamerscoreContainer}>
-                <View style={styles.gBadge}>
-                  <Text style={styles.gText}>G</Text>
-                </View>
-                <Text style={styles.scoreText}>140</Text>
-              </View>
-            </View>
+            <Text style={styles.headerTitle}>Courses</Text>
           </View>
           
-          <View style={styles.headerIcons}>
+          <View style={styles.headerRight}>
             <TouchableOpacity style={styles.iconButton}>
-              <Ionicons name="phone-portrait-outline" size={20} color="#fff" />
+              <Ionicons name="heart-outline" size={22} color="#fff" />
             </TouchableOpacity>
             <TouchableOpacity style={styles.iconButton}>
-              <Ionicons name="notifications-outline" size={20} color="#fff" />
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>2</Text>
+              <Ionicons name="search" size={22} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Hero Carousel */}
+        {featuredCourse && (
+          <ScrollView 
+            horizontal 
+            showsHorizontalScrollIndicator={false} 
+            style={styles.heroScrollView}
+            contentContainerStyle={styles.heroScrollContent}
+          >
+            {/* Main Hero Card */}
+            <TouchableOpacity style={styles.heroCard}>
+              <Image 
+                source={featuredCourse.image ? { uri: featuredCourse.image } : require('../../assets/images/picha.jpg')} 
+                style={styles.heroImage} 
+              />
+              <View style={styles.heroTextContainer}>
+                <Text style={styles.heroTitle}>{featuredCourse.title}</Text>
+                <Text style={styles.heroSubtitle}>Start learning today</Text>
               </View>
             </TouchableOpacity>
-          </View>
-        </View>
 
-        {/* Search Bar */}
-        <View style={styles.searchContainer}>
-          <Ionicons name="search" size={20} color="#a0a0a0" style={styles.searchIcon} />
-          <TextInput 
-            style={styles.searchInput}
-            placeholder="Search by crop, livestock or topic"
-            placeholderTextColor="#a0a0a0"
-          />
-        </View>
+            {/* Secondary Hero Card (Peeking in) */}
+            {courses[1] && (
+              <TouchableOpacity style={styles.heroCard}>
+                <Image 
+                  source={courses[1].image ? { uri: courses[1].image } : require('../../assets/images/picha.jpg')} 
+                  style={styles.heroImage} 
+                />
+              </TouchableOpacity>
+            )}
+          </ScrollView>
+        )}
 
-        {/* Hero Card */}
-        <View style={styles.heroCard}>
-          <Image 
-            //source={{ uri: '../../assets/images/picha.JPG' }} 
-            source={require('../../assets/images/picha.jpg')} 
-            style={styles.heroImage} 
-          />
-          <View style={styles.heroTextContainer}>
-            <Text style={styles.heroTitle}>Dairy Cattle</Text>
-            <Text style={styles.heroSubtitle}>Learn More</Text>
-          </View>
+        {/* Section: Popular Courses */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Popular Courses</Text>
+          <TouchableOpacity>
+            <Text style={styles.seeAllText}>See all</Text>
+          </TouchableOpacity>
         </View>
         
-
-        {/* Xbox Game Pass Banner */}
-        <TouchableOpacity style={styles.gamePassBanner}>
-          <View style={styles.gamePassHeader}>
-            <Ionicons name="bulb" size={24} color="#fff" />
-            <Text style={styles.gamePassTitle}>Ready to grow with KALRO?</Text>
-          </View>
-          <Text style={styles.gamePassSubtitle}>Join over thousands of trainees</Text>
-        </TouchableOpacity>
-
-        {/* Jump Back In Section */}
-        <Text style={styles.sectionTitle}>Continue learning</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
-          <TouchableOpacity style={styles.gameCard}>
-            <Image source={{ uri: 'https://upload.wikimedia.org/wikipedia/en/2/22/Far_Cry_6_cover_art.jpg' }} style={styles.gameImage} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.gameCard}>
-            <Image source={{ uri: 'https://upload.wikimedia.org/wikipedia/en/0/05/Metro_2033_box_art.jpg' }} style={styles.gameImage} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.gameCard}>
-            <Image source={{ uri: 'https://upload.wikimedia.org/wikipedia/en/7/7e/FIFA_23_Cover.jpg' }} style={styles.gameImage} />
-          </TouchableOpacity>
+          {gameDeals.map((course) => (
+            <TouchableOpacity key={course.id} style={styles.card}>
+              <View style={styles.imageContainer}>
+                <Image 
+                  source={course.image ? { uri: course.image } : require('../../assets/images/picha.jpg')} 
+                  style={styles.cardImage} 
+                />
+                {/* Level Badge */}
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{course.level_label}</Text>
+                </View>
+              </View>
+              
+              <View style={styles.cardFooter}>
+                <View style={styles.statRow}>
+                  <Ionicons name="star" size={14} color="#FFD700" />
+                  <Text style={styles.statText}>{course.rating}</Text>
+                  <Text style={styles.statDivider}>•</Text>
+                  <Text style={styles.statText}>{course.lessons} Lessons</Text>
+                </View>
+                <Text style={styles.priceText}>{course.hours} Hr{course.hours !== 1 ? 's' : ''}</Text>
+              </View>
+            </TouchableOpacity>
+          ))}
         </ScrollView>
+
+        {/* Section: New Courses */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>New Courses</Text>
+          <TouchableOpacity>
+            <Text style={styles.seeAllText}>See all</Text>
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
+          {newGames.map((course) => (
+            <TouchableOpacity key={course.id} style={styles.card}>
+              <View style={styles.imageContainer}>
+                <Image 
+                  source={course.image ? { uri: course.image } : require('../../assets/images/picha.jpg')} 
+                  style={styles.cardImage} 
+                />
+              </View>
+              
+              <View style={styles.cardFooter}>
+                <Text style={styles.newCourseTitle} numberOfLines={1}>{course.title}</Text>
+                <Text style={styles.newCourseSub}>{course.subject_label}</Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        <View style={{ height: 40 }} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -105,8 +172,11 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#121212',
   },
+  center: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   scrollContent: {
-    paddingHorizontal: 16,
     paddingTop: Platform.OS === 'android' ? 40 : 10,
     paddingBottom: 20, 
   },
@@ -114,101 +184,45 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 20,
+    paddingHorizontal: 16,
   },
-  userInfo: {
+  headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#333',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    marginRight: 12,
   },
-  userTextContainer: {
-    marginLeft: 10,
-  },
-  userName: {
+  headerTitle: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 24,
     fontWeight: 'bold',
   },
-  gamerscoreContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 2,
-  },
-  gBadge: {
-    backgroundColor: '#fff',
-    borderRadius: 10,
-    width: 16,
-    height: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 4,
-  },
-  gText: {
-    color: '#000',
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  scoreText: {
-    color: '#a0a0a0',
-    fontSize: 12,
-  },
-  headerIcons: {
+  headerRight: {
     flexDirection: 'row',
   },
   iconButton: {
-    backgroundColor: '#2a2a2a',
+    backgroundColor: '#2a2a2a', // Solid dark gray instead of translucent
     padding: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     marginLeft: 10,
-    position: 'relative',
   },
-  badge: {
-    position: 'absolute',
-    top: -5,
-    right: -5,
-    backgroundColor: '#107C10',
-    borderRadius: 10,
-    width: 18,
-    height: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#121212',
+  heroScrollView: {
+    marginBottom: 30,
   },
-  badgeText: {
-    color: '#fff',
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1f1f1f',
-    borderRadius: 25,
-    paddingHorizontal: 15,
-    height: 44,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: '#333',
-  },
-  searchIcon: {
-    marginRight: 10,
-  },
-  searchInput: {
-    flex: 1,
-    color: '#fff',
-    fontSize: 15,
+  heroScrollContent: {
+    paddingHorizontal: 16,
   },
   heroCard: {
-    borderRadius: 16,
+    width: 340,
+    height: 200,
+    borderRadius: 12,
     overflow: 'hidden',
-    height: 400,
-    marginBottom: 16,
+    marginRight: 12,
     position: 'relative',
   },
   heroImage: {
@@ -218,8 +232,8 @@ const styles = StyleSheet.create({
   },
   heroTextContainer: {
     position: 'absolute',
-    bottom: 20,
-    left: 20,
+    bottom: 16,
+    left: 16,
   },
   heroTitle: {
     color: '#fff',
@@ -230,55 +244,97 @@ const styles = StyleSheet.create({
     textShadowRadius: 5,
   },
   heroSubtitle: {
-    color: '#e0e0e0',
+    color: '#d1d1d1',
     fontSize: 14,
     marginTop: 4,
     textShadowColor: 'rgba(0, 0, 0, 0.75)',
     textShadowOffset: { width: 1, height: 1 },
     textShadowRadius: 5,
   },
-  gamePassBanner: {
-    backgroundColor: '#1a2639',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 24,
-    overflow: 'hidden',
-  },
-  gamePassHeader: {
+  sectionHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  gamePassTitle: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginLeft: 8,
-  },
-  gamePassSubtitle: {
-    color: '#a0a0a0',
-    fontSize: 14,
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    paddingHorizontal: 16,
+    marginBottom: 16,
   },
   sectionTitle: {
     color: '#fff',
     fontSize: 20,
     fontWeight: 'bold',
-    marginBottom: 12,
+  },
+  seeAllText: {
+    color: '#a0a0a0',
+    fontSize: 14,
+    fontWeight: '600',
   },
   horizontalScroll: {
-    marginHorizontal: -16,
     paddingHorizontal: 16,
+    marginBottom: 30,
   },
-  gameCard: {
-    width: 140,
-    height: 200,
+  card: {
+    width: 160,
     marginRight: 12,
+    backgroundColor: '#1e1e1e',
     borderRadius: 8,
     overflow: 'hidden',
   },
-  gameImage: {
+  imageContainer: {
+    position: 'relative',
+    width: '100%',
+    height: 160,
+  },
+  cardImage: {
     width: '100%',
     height: '100%',
     resizeMode: 'cover',
+  },
+  badge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    backgroundColor: '#FFD700',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+  },
+  badgeText: {
+    color: '#000',
+    fontSize: 10,
+    fontWeight: 'bold',
+    textTransform: 'uppercase',
+  },
+  cardFooter: {
+    padding: 12,
+  },
+  statRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  statText: {
+    color: '#a0a0a0',
+    fontSize: 12,
+    marginLeft: 4,
+  },
+  statDivider: {
+    color: '#a0a0a0',
+    fontSize: 12,
+    marginHorizontal: 6,
+  },
+  priceText: {
+    color: '#FFD700',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  newCourseTitle: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: 'bold',
+    marginBottom: 4,
+  },
+  newCourseSub: {
+    color: '#a0a0a0',
+    fontSize: 12,
   },
 });
