@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router'; // <-- Added router
+import { router } from 'expo-router';
+import * as SecureStore from 'expo-secure-store'; // <-- Added SecureStore
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -21,9 +22,21 @@ import { Course, fetchCourses } from '../../../Data/coursedata';
 export default function HomeScreen() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
+  const [userName, setUserName] = useState('User'); // <-- Added state for user name
 
   useEffect(() => {
     async function loadData() {
+      try {
+        // 1. Get the user's name from Secure Store
+        const savedName = await SecureStore.getItemAsync('userName');
+        if (savedName) {
+          setUserName(savedName);
+        }
+      } catch (e) {
+        console.log("Could not load user name");
+      }
+
+      // 2. Get the courses
       const data = await fetchCourses();
       setCourses(data);
       setLoading(false);
@@ -51,7 +64,8 @@ export default function HomeScreen() {
               style={styles.avatar} 
             />
             <View style={styles.userTextContainer}>
-              <Text style={styles.userName}>Cyrus Ogeto</Text>
+              {/* Displays the dynamic username */}
+              <Text style={styles.userName}>{userName}</Text>
               <View style={styles.gamerscoreContainer}>
                 <View style={styles.gBadge}>
                   <Text style={styles.gText}>G</Text>
@@ -261,10 +275,10 @@ const styles = StyleSheet.create({
   },
   heroScrollContent: {
     paddingHorizontal: 16,
-    gap: 16, // Adds space between cards
+    gap: 16, 
   },
   heroCard: {
-    width: 300, // Adjusted width so you can see the next card peeking
+    width: 300, 
     height: 400,
     borderRadius: 16,
     overflow: 'hidden',
@@ -349,7 +363,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     padding: 8,
-    backgroundColor: 'rgba(0,0,0,0.6)', // Dark gradient at the bottom for text readability
+    backgroundColor: 'rgba(0,0,0,0.6)', 
   },
   cardTitle: {
     color: '#fff',

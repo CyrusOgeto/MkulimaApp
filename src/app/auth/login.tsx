@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import * as SecureStore from 'expo-secure-store';
 import { useState } from 'react';
 import {
     ActivityIndicator,
@@ -53,7 +54,21 @@ export default function LoginScreen() {
         throw new Error(data.message || data.detail || 'Invalid credentials. Please try again.');
       }
 
-      // SUCCESS! Navigate to the main app (tabs)
+      // 1. SAVE THE TOKEN
+      const token = data.access || data.token;
+      if (token) {
+        await SecureStore.setItemAsync('userToken', token);
+      }
+
+      // 2. SAVE THE USER'S NAME (if the API provides it)
+      // We check a few common API response structures just in case
+      const userName = data.user?.first_name 
+        ? `${data.user.first_name} ${data.user.last_name || ''}`.trim() 
+        : (data.user?.name || data.name || data.username || 'User');
+        
+      await SecureStore.setItemAsync('userName', userName);
+
+      // 3. Navigate to the main app (tabs)
       router.replace('/'); 
 
     } catch (error: any) {
@@ -74,7 +89,7 @@ export default function LoginScreen() {
           {/* Logo and Header */}
           <View style={styles.header}>
             <Image 
-              source={require('../../../assets/images/kalro.png')} 
+              source={require('../../../assets/images/picha.jpg')} 
               style={styles.logo} 
               resizeMode="contain"
             />
@@ -191,13 +206,13 @@ const styles = StyleSheet.create({
   },
   header: {
     marginBottom: 32,
-    alignItems: 'center', // Center everything in the header
+    alignItems: 'center', 
   },
   logo: {
-    width: 120,          // Adjust size as needed
+    width: 120,          
     height: 120,
     marginBottom: 24,
-    borderRadius: 16,    // Optional: gives the logo rounded corners
+    borderRadius: 16,    
   },
   title: {
     fontSize: 32,
