@@ -1,8 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   Platform,
   ScrollView,
@@ -12,50 +11,100 @@ import {
   View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Course } from '../../../Data/coursedata';
+
+// Correct import path for the local data
+import { DETAILED_COURSES } from '../../../Data/detailedcourses';
+
+interface LessonItem {
+  id: string | number;
+  slug?: string;
+  title: string;
+  type?: 'video' | 'resource' | 'quiz' | 'text' | string;
+  minutes?: number;
+  preview?: boolean;
+  video_url?: string;
+  file_url?: string;
+  pdf_url?: string;
+  url?: string;
+}
+
+interface CurriculumModule {
+  id?: string | number;
+  title: string;
+  lessons: LessonItem[];
+}
+
+function getLessonIconName(type?: string): keyof typeof Ionicons.glyphMap {
+  switch (type) {
+    case 'video': return 'play-circle-outline';
+    case 'resource':
+    case 'pdf': return 'cloud-download-outline';
+    case 'quiz': return 'help-circle-outline';
+    default: return 'document-text-outline';
+  }
+}
 
 export default function CourseDetailScreen() {
-  const { slug } = useLocalSearchParams();
-  
-  const [course, setCourse] = useState<Course | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { slug, tab } = useLocalSearchParams<{ slug: string; tab?: string }>();
 
-  useEffect(() => {
-    async function fetchCourseDetail() {
-      if (!slug) return;
-      
-      try {
-        const response = await fetch(`https://mkulima.kalro.org/api/v1/courses/${slug}/`);
-        
-        if (!response.ok) {
-          throw new Error('Failed to load course details');
-        }
-        
-        const data = await response.json();
-        setCourse(data);
-      } catch (err: any) {
-        setError(err.message || 'Something went wrong');
-      } finally {
-        setLoading(false);
-      }
-    }
+  const [activeTab, setActiveTab] = useState<'overview' | 'curriculum'>(
+    tab === 'curriculum' ? 'curriculum' : 'overview'
+  );
+  const [openModuleIdx, setOpenModuleIdx] = useState<number>(0);
 
-    fetchCourseDetail();
+  // 1. Find the course from the local detailedcourses.ts file
+  const course = useMemo(() => {
+    return DETAILED_COURSES.find((c) => c.slug === slug);
   }, [slug]);
 
-  if (loading) {
-    return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#107C10" />
-      </View>
-    );
-  }
+  // 2. Extract the modules
+  const modules: CurriculumModule[] = useMemo(() => {
+    if (!course || !course.curriculum) return [];
+    return course.curriculum.map((mod: any, idx: number) => ({
+      id: mod.id ?? `module-${idx}`,
+      title: mod.title || `Module ${idx + 1}`,
+      lessons: Array.isArray(mod.lessons) ? mod.lessons : [],
+    }));
+  }, [course]);
 
-  if (error || !course) {
+  const totalMinutes = useMemo(() => {
+    return modules.reduce(
+      (sum, mod) =>
+        sum + mod.lessons.reduce((mSum, lesson) => mSum + (Number(lesson.minutes) || 0), 0),
+      0
+    );
+  }, [modules]);
+
+  const totalHours = Math.max(1, Math.round(totalMinutes / 60) || Number(course?.hours) || 1);
+
+  const handleStartLearning = () => {
+    router.push({
+      pathname: '/auth/login',
+      params: {
+        redirectTo: `/course/${slug}`,
+        tab: 'curriculum',
+      },
+    });
+  };
+
+  const handleLessonPress = (lesson: LessonItem) => {
+    const lessonId = lesson.slug || lesson.id;
+    router.push({
+      pathname: `/course/${slug}/lesson/[lessonId]` as any,
+      params: {
+        lessonId: String(lessonId),
+        title: lesson.title,
+        type: lesson.type || 'text',
+        mediaUrl: lesson.video_url || lesson.file_url || lesson.pdf_url || lesson.url || '',
+      },
+    });
+  };
+
+  // If the course isn't found in the local file
+  if (!course) {
     return (
       <SafeAreaView style={styles.centerContainer}>
-        <Text style={styles.errorText}>{error || 'Course not found'}</Text>
+        <Text style={styles.errorText}>Course not found in local data.</Text>
         <TouchableOpacity style={styles.backButtonError} onPress={() => router.back()}>
           <Text style={styles.backButtonErrorText}>Go Back</Text>
         </TouchableOpacity>
@@ -66,17 +115,14 @@ export default function CourseDetailScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        
+
         <View style={styles.heroContainer}>
-          <Image 
-            source={
-              course.image 
-                ? { uri: course.image } 
-                : require('../../../assets/images/picha.jpg')
-            } 
-            style={styles.heroImage} 
-          />
-          
+          {course.image ? (
+            <Image source={{ uri: course.image }} style={styles.heroImage} />
+          ) : (
+            <View style={[styles.heroImage, { backgroundColor: '#1e1e1e' }]} />
+          )}
+
           <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={24} color="#fff" />
           </TouchableOpacity>
@@ -100,23 +146,176 @@ export default function CourseDetailScreen() {
             </View>
           </View>
 
-          <Text style={styles.sectionHeading}>About this course</Text>
-          <Text style={styles.summary}>{course.summary}</Text>
+          {/* Tabs: Overview | Curriculum */}
+          <View style={styles.tabRow}>
+            <TouchableOpacity
+              style={[styles.tabButton, activeTab === 'overview' && styles.activeTabButton]}
+              onPress={() => setActiveTab('overview')}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.tabText, activeTab === 'overview' && styles.activeTabText]}>
+                Overview
+              </Text>
+            </TouchableOpacity>
 
-          <Text style={styles.sectionHeading}>Curriculum</Text>
-          <View style={styles.curriculumBox}>
-            <Ionicons name="book-outline" size={24} color="#888" />
-            <Text style={styles.curriculumText}>
-              This course contains {course.lessons} lessons. 
-              (Lessons integration coming soon).
-            </Text>
+            <TouchableOpacity
+              style={[styles.tabButton, activeTab === 'curriculum' && styles.activeTabButton]}
+              onPress={() => setActiveTab('curriculum')}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.tabText, activeTab === 'curriculum' && styles.activeTabText]}>
+                Curriculum
+              </Text>
+            </TouchableOpacity>
           </View>
+
+          {activeTab === 'overview' ? (
+            <>
+              <Text style={styles.sectionHeading}>About this course</Text>
+              <Text style={styles.summary}>{course.description || course.summary}</Text>
+
+              <Text style={styles.sectionHeading}>Who this course is for</Text>
+              <View style={styles.audienceGrid}>
+                <View style={styles.audienceCard}>
+                  <View style={styles.audienceIconBox}>
+                    <Ionicons name="person" size={18} color="#107C10" />
+                  </View>
+                  <Text style={styles.audienceLabel} numberOfLines={2}>
+                    Smallholder farmers
+                  </Text>
+                </View>
+
+                <View style={styles.audienceCard}>
+                  <View style={styles.audienceIconBox}>
+                    <Ionicons name="people" size={18} color="#107C10" />
+                  </View>
+                  <Text style={styles.audienceLabel} numberOfLines={2}>
+                    Farmer groups &amp; cooperatives
+                  </Text>
+                </View>
+
+                <View style={styles.audienceCard}>
+                  <View style={styles.audienceIconBox}>
+                    <Ionicons name="clipboard" size={18} color="#107C10" />
+                  </View>
+                  <Text style={styles.audienceLabel} numberOfLines={2}>
+                    Extension officers
+                  </Text>
+                </View>
+
+                <View style={styles.audienceCard}>
+                  <View style={styles.audienceIconBox}>
+                    <Ionicons name="briefcase" size={18} color="#107C10" />
+                  </View>
+                  <Text style={styles.audienceLabel} numberOfLines={2}>
+                    Agripreneurs
+                  </Text>
+                </View>
+              </View>
+            </>
+          ) : (
+            <View style={styles.curriculumContainer}>
+              <View style={styles.curriculumHeaderRow}>
+                <Text style={styles.sectionHeading}>Course curriculum</Text>
+                <Text style={styles.curriculumMetaText}>
+                  {modules.length > 0
+                    ? `${modules.length} module${modules.length !== 1 ? 's' : ''} · ${totalHours} hr${totalHours !== 1 ? 's' : ''}`
+                    : `${course.lessons} lesson${course.lessons !== 1 ? 's' : ''}`}
+                </Text>
+              </View>
+
+              {modules.length > 0 ? (
+                <View style={styles.moduleList}>
+                  {modules.map((mod, idx) => {
+                    const isOpen = openModuleIdx === idx;
+                    const modMinutes = mod.lessons.reduce(
+                      (sum, l) => sum + (Number(l.minutes) || 0),
+                      0
+                    );
+                    const modHours = Math.round((modMinutes / 60) * 10) / 10;
+
+                    return (
+                      <View key={String(mod.id)} style={styles.moduleCard}>
+                        <TouchableOpacity
+                          style={styles.moduleHeader}
+                          onPress={() => setOpenModuleIdx(isOpen ? -1 : idx)}
+                          activeOpacity={0.75}
+                        >
+                          <Ionicons
+                            name={isOpen ? 'chevron-down' : 'chevron-forward'}
+                            size={18}
+                            color="#e0e0e0"
+                          />
+                          <View style={styles.moduleTitleWrap}>
+                            <Text style={styles.moduleTitle}>{mod.title}</Text>
+                            <Text style={styles.moduleSubtitle}>
+                              {mod.lessons.length} lesson{mod.lessons.length !== 1 ? 's' : ''}
+                              {modMinutes > 0 ? ` · ${modHours} hr${modHours !== 1 ? 's' : ''}` : ''}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+
+                        {isOpen && (
+                          <View style={styles.lessonList}>
+                            {mod.lessons.map((lesson, lIdx) => (
+                              <TouchableOpacity
+                                key={String(lesson.id ?? `${idx}-${lIdx}`)}
+                                style={styles.lessonRow}
+                                onPress={() => handleLessonPress(lesson)}
+                                activeOpacity={0.75}
+                              >
+                                <Ionicons
+                                  name={getLessonIconName(lesson.type)}
+                                  size={20}
+                                  color={lesson.type === 'video' ? '#107C10' : '#a0a0a0'}
+                                />
+                                <View style={styles.lessonInfo}>
+                                  <Text style={styles.lessonTitle} numberOfLines={2}>
+                                    {lesson.title}
+                                  </Text>
+                                  <View style={styles.lessonTagsRow}>
+                                    {lesson.type && (
+                                      <Text style={styles.lessonTypeTag}>
+                                        {lesson.type.toUpperCase()}
+                                      </Text>
+                                    )}
+                                    {lesson.preview && (
+                                      <Text style={styles.previewBadge}>Preview</Text>
+                                    )}
+                                  </View>
+                                </View>
+                                {typeof lesson.minutes === 'number' && lesson.minutes > 0 && (
+                                  <Text style={styles.lessonMinutes}>{lesson.minutes} min</Text>
+                                )}
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : (
+                <View style={styles.curriculumBox}>
+                  <Ionicons name="book-outline" size={24} color="#888" />
+                  <Text style={styles.curriculumText}>
+                    This course contains {course.lessons} lesson{course.lessons !== 1 ? 's' : ''}.
+                    Module and file/video items will appear here as soon as the API returns curriculum modules.
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
 
         </View>
       </ScrollView>
 
       <View style={styles.bottomBar}>
-        <TouchableOpacity style={styles.startButton}>
+        <TouchableOpacity
+          style={styles.startButton}
+          onPress={handleStartLearning}
+          activeOpacity={0.8}
+        >
           <Text style={styles.startButtonText}>Start Learning</Text>
         </TouchableOpacity>
       </View>
@@ -125,127 +324,51 @@ export default function CourseDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#121212',
-  },
-  centerContainer: {
-    flex: 1,
-    backgroundColor: '#121212',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  scrollContent: {
-    paddingBottom: 100, 
-  },
-  heroContainer: {
-    width: '100%',
-    height: 300,
-    position: 'relative',
-  },
-  heroImage: {
-    width: '100%',
-    height: '100%',
-    resizeMode: 'cover',
-  },
-  backButton: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 50 : 40,
-    left: 20,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    padding: 10,
-    borderRadius: 20,
-  },
-  contentContainer: {
-    padding: 20,
-  },
-  title: {
-    color: '#fff',
-    fontSize: 28,
-    fontWeight: 'bold',
-    marginBottom: 16,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 24,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1e1e1e',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 20,
-    gap: 6,
-  },
-  chipText: {
-    color: '#e0e0e0',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  sectionHeading: {
-    color: '#fff',
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginBottom: 12,
-    marginTop: 10,
-  },
-  summary: {
-    color: '#a0a0a0',
-    fontSize: 15,
-    lineHeight: 24,
-    marginBottom: 24,
-  },
-  curriculumBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1e1e1e',
-    padding: 16,
-    borderRadius: 12,
-    gap: 12,
-  },
-  curriculumText: {
-    color: '#a0a0a0',
-    fontSize: 14,
-    flex: 1,
-  },
-  bottomBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: '#121212',
-    padding: 20,
-    paddingBottom: Platform.OS === 'ios' ? 40 : 20,
-    borderTopWidth: 1,
-    borderTopColor: '#222',
-  },
-  startButton: {
-    backgroundColor: '#107C10',
-    height: 56,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  startButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  errorText: {
-    color: '#ff4d4d',
-    fontSize: 18,
-    marginBottom: 20,
-  },
-  backButtonError: {
-    backgroundColor: '#333',
-    padding: 12,
-    borderRadius: 8,
-  },
-  backButtonErrorText: {
-    color: '#fff',
-    fontWeight: 'bold',
-  }
+  container: { flex: 1, backgroundColor: '#121212' },
+  centerContainer: { flex: 1, backgroundColor: '#121212', justifyContent: 'center', alignItems: 'center' },
+  scrollContent: { paddingBottom: 100 },
+  heroContainer: { width: '100%', height: 300, position: 'relative' },
+  heroImage: { width: '100%', height: '100%', resizeMode: 'cover' },
+  backButton: { position: 'absolute', top: Platform.OS === 'ios' ? 50 : 40, left: 20, backgroundColor: 'rgba(0,0,0,0.5)', padding: 10, borderRadius: 20 },
+  contentContainer: { padding: 20 },
+  title: { color: '#fff', fontSize: 28, fontWeight: 'bold', marginBottom: 16 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 },
+  chip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1e1e1e', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 20, gap: 6 },
+  chipText: { color: '#e0e0e0', fontSize: 12, fontWeight: '600' },
+  tabRow: { flexDirection: 'row', marginBottom: 20, gap: 24 },
+  tabButton: { paddingBottom: 8, borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  activeTabButton: { borderBottomColor: '#fff' },
+  tabText: { color: '#888', fontSize: 16, fontWeight: '600' },
+  activeTabText: { color: '#fff', fontWeight: 'bold' },
+  sectionHeading: { color: '#fff', fontSize: 20, fontWeight: 'bold', marginBottom: 12, marginTop: 6 },
+  summary: { color: '#a0a0a0', fontSize: 15, lineHeight: 24, marginBottom: 24 },
+  audienceGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, marginBottom: 24 },
+  audienceCard: { width: '48.5%', flexDirection: 'row', alignItems: 'center', backgroundColor: '#1e1e1e', borderRadius: 12, paddingVertical: 14, paddingHorizontal: 12, borderWidth: 1, borderColor: '#2c2c2c' },
+  audienceIconBox: { width: 36, height: 36, borderRadius: 8, backgroundColor: '#262626', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  audienceLabel: { flex: 1, color: '#fff', fontSize: 13, fontWeight: '600' },
+  curriculumContainer: { marginBottom: 16 },
+  curriculumHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 },
+  curriculumMetaText: { color: '#888', fontSize: 13, fontWeight: '600' },
+  moduleList: { gap: 12 },
+  moduleCard: { backgroundColor: '#1e1e1e', borderRadius: 12, borderWidth: 1, borderColor: '#2c2c2c', overflow: 'hidden' },
+  moduleHeader: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 10 },
+  moduleTitleWrap: { flex: 1 },
+  moduleTitle: { color: '#fff', fontSize: 15, fontWeight: 'bold' },
+  moduleSubtitle: { color: '#888', fontSize: 12, marginTop: 2 },
+  lessonList: { borderTopWidth: 1, borderTopColor: '#2c2c2c' },
+  lessonRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: '#262626', gap: 10 },
+  lessonInfo: { flex: 1 },
+  lessonTitle: { color: '#e0e0e0', fontSize: 14, fontWeight: '500' },
+  lessonTagsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  lessonTypeTag: { color: '#888', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
+  previewBadge: { color: '#107C10', fontSize: 11, fontWeight: '700' },
+  lessonMinutes: { color: '#888', fontSize: 12, fontWeight: '600' },
+  curriculumBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1e1e1e', padding: 16, borderRadius: 12, gap: 12 },
+  curriculumText: { color: '#a0a0a0', fontSize: 14, flex: 1, lineHeight: 20 },
+  bottomBar: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#121212', padding: 20, paddingBottom: Platform.OS === 'ios' ? 40 : 20, borderTopWidth: 1, borderTopColor: '#222' },
+  startButton: { backgroundColor: '#107C10', height: 56, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
+  startButtonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  errorText: { color: '#ff4d4d', fontSize: 18, marginBottom: 20 },
+  backButtonError: { backgroundColor: '#333', padding: 12, borderRadius: 8 },
+  backButtonErrorText: { color: '#fff', fontWeight: 'bold' },
 });

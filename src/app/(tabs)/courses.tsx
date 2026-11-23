@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -77,7 +78,11 @@ export default function CoursesScreen() {
             contentContainerStyle={styles.heroScrollContent}
           >
             {/* Main Hero Card */}
-            <TouchableOpacity style={styles.heroCard}>
+            <TouchableOpacity 
+              style={styles.heroCard}
+              activeOpacity={0.8}
+              onPress={() => router.push(`/course/${featuredCourse.slug}`)}
+            >
               <Image 
                 source={featuredCourse.image ? { uri: featuredCourse.image } : require('../../../assets/images/picha.jpg')} 
                 style={styles.heroImage} 
@@ -90,7 +95,11 @@ export default function CoursesScreen() {
 
             {/* Secondary Hero Card (Peeking in) */}
             {courses[1] && (
-              <TouchableOpacity style={styles.heroCard}>
+              <TouchableOpacity 
+                style={styles.heroCard}
+                activeOpacity={0.8}
+                onPress={() => router.push(`/course/${courses[1].slug}`)}
+              >
                 <Image 
                   source={courses[1].image ? { uri: courses[1].image } : require('../../../assets/images/picha.jpg')} 
                   style={styles.heroImage} 
@@ -110,7 +119,12 @@ export default function CoursesScreen() {
         
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
           {gameDeals.map((course) => (
-            <TouchableOpacity key={course.id} style={styles.card}>
+            <TouchableOpacity 
+              key={course.id} 
+              style={styles.card}
+              activeOpacity={0.8}
+              onPress={() => router.push(`/course/${course.slug}`)}
+            >
               <View style={styles.imageContainer}>
                 <Image 
                   source={course.image ? { uri: course.image } : require('../../../assets/images/picha.jpg')} 
@@ -145,7 +159,12 @@ export default function CoursesScreen() {
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
           {newGames.map((course) => (
-            <TouchableOpacity key={course.id} style={styles.card}>
+            <TouchableOpacity 
+              key={course.id} 
+              style={styles.card}
+              activeOpacity={0.8}
+              onPress={() => router.push(`/course/${course.slug}`)}
+            >
               <View style={styles.imageContainer}>
                 <Image 
                   source={course.image ? { uri: course.image } : require('../../../assets/images/picha.jpg')} 
@@ -206,7 +225,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   iconButton: {
-    backgroundColor: '#2a2a2a', // Solid dark gray instead of translucent
+    backgroundColor: '#2a2a2a',
     padding: 10,
     borderRadius: 12,
     marginLeft: 10,

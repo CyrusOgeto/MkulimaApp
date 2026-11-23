@@ -1,31 +1,48 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { useState } from 'react';
 import {
-    ActivityIndicator,
-    Image,
-    KeyboardAvoidingView,
-    Platform,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function LoginScreen() {
+  const { redirectTo, tab } = useLocalSearchParams<{
+    redirectTo?: string;
+    tab?: string;
+  }>();
+
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else if (redirectTo) {
+      router.replace({
+        pathname: redirectTo as any,
+        params: tab ? { tab } : undefined,
+      });
+    } else {
+      router.replace('/');
+    }
+  };
+
   const handleLogin = async () => {
     setErrorMsg('');
-    
-    // Basic validation
+
     if (!identifier.trim() || !password) {
       setErrorMsg('Please enter both your email/phone and password.');
       return;
@@ -34,45 +51,77 @@ export default function LoginScreen() {
     setLoading(true);
 
     try {
-      // The exact endpoint from your screenshot
-      const response = await fetch('https://mkulima.kalro.org/api/v1/auth/login/', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({
-          identifier: identifier.trim(),
-          password: password,
-        }),
-      });
+      const response = await fetch(
+        'https://mkulima.kalro.org/api/v1/auth/login/',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            identifier: identifier.trim(),
+            password,
+          }),
+        }
+      );
 
       const data = await response.json();
 
       if (!response.ok) {
-        // If the server sends a specific error message, show it
-        throw new Error(data.message || data.detail || 'Invalid credentials. Please try again.');
+        throw new Error(
+          data.message ||
+            data.detail ||
+            'Invalid credentials. Please try again.'
+        );
       }
 
       // 1. SAVE THE TOKEN
-      const token = data.access || data.token;
-      if (token) {
-        await SecureStore.setItemAsync('userToken', token);
+      const token =
+        data.access ||
+        data.token ||
+        data.key ||
+        data.access_token ||
+        data.auth_token ||
+        data.data?.access ||
+        data.data?.token ||
+        data.data?.key ||
+        data.tokens?.access ||
+        '';
+
+      if (!token) {
+        console.warn(
+          'Login succeeded but no token found in payload:',
+          Object.keys(data),
+          data
+        );
+        throw new Error(
+          'Login succeeded, but no authentication token was returned.'
+        );
       }
 
-      // 2. SAVE THE USER'S NAME (if the API provides it)
-      // We check a few common API response structures just in case
-      const userName = data.user?.first_name 
-        ? `${data.user.first_name} ${data.user.last_name || ''}`.trim() 
-        : (data.user?.name || data.name || data.username || 'User');
-        
-      await SecureStore.setItemAsync('userName', userName);
+      await SecureStore.setItemAsync('userToken', String(token));
 
-      // 3. Navigate to the main app (tabs)
-      router.replace('/'); 
+      // 2. SAVE THE USER'S NAME
+      const userName = data.user?.first_name
+        ? `${data.user.first_name} ${data.user.last_name || ''}`.trim()
+        : data.user?.name || data.name || data.username || 'User';
 
+      await SecureStore.setItemAsync('userName', String(userName));
+
+      // 3. Navigate back to the course curriculum tab if provided, otherwise home
+      if (redirectTo) {
+        router.replace({
+          pathname: redirectTo as any,
+          params: tab ? { tab } : undefined,
+        });
+      } else {
+        router.replace('/');
+      }
     } catch (error: any) {
-      setErrorMsg(error.message || 'Something went wrong. Check your connection.');
+      setErrorMsg(
+        error.message || 'Something went wrong. Check your connection.'
+      );
     } finally {
       setLoading(false);
     }
@@ -80,17 +129,28 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView 
+      <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
       >
+        <View style={styles.topBar}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={handleBack}
+            disabled={loading}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="arrow-back" size={22} color="#fff" />
+            <Text style={styles.backText}>Back</Text>
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.content}>
-          
           {/* Logo and Header */}
           <View style={styles.header}>
-            <Image 
-              source={require('../../../assets/images/kalro.png')} 
-              style={styles.logo} 
+            <Image
+              source={require('../../../assets/images/kalro.png')}
+              style={styles.logo}
               resizeMode="contain"
             />
             <Text style={styles.title}>Welcome back</Text>
@@ -109,12 +169,16 @@ export default function LoginScreen() {
 
           {/* Form */}
           <View style={styles.form}>
-            
             {/* Identifier Input */}
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Email or Phone</Text>
               <View style={styles.inputContainer}>
-                <Ionicons name="mail-outline" size={20} color="#888" style={styles.inputIcon} />
+                <Ionicons
+                  name="mail-outline"
+                  size={20}
+                  color="#888"
+                  style={styles.inputIcon}
+                />
                 <TextInput
                   style={styles.input}
                   placeholder="you@example.com or 07XX XXX XXX"
@@ -132,7 +196,12 @@ export default function LoginScreen() {
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Password</Text>
               <View style={styles.inputContainer}>
-                <Ionicons name="lock-closed-outline" size={20} color="#888" style={styles.inputIcon} />
+                <Ionicons
+                  name="lock-closed-outline"
+                  size={20}
+                  color="#888"
+                  style={styles.inputIcon}
+                />
                 <TextInput
                   style={styles.input}
                   placeholder="Enter your password"
@@ -142,14 +211,14 @@ export default function LoginScreen() {
                   secureTextEntry={!showPassword}
                   editable={!loading}
                 />
-                <TouchableOpacity 
+                <TouchableOpacity
                   onPress={() => setShowPassword(!showPassword)}
                   style={styles.eyeIcon}
                 >
-                  <Ionicons 
-                    name={showPassword ? "eye-outline" : "eye-off-outline"} 
-                    size={20} 
-                    color="#888" 
+                  <Ionicons
+                    name={showPassword ? 'eye-outline' : 'eye-off-outline'}
+                    size={20}
+                    color="#888"
                   />
                 </TouchableOpacity>
               </View>
@@ -161,8 +230,11 @@ export default function LoginScreen() {
             </TouchableOpacity>
 
             {/* Submit Button */}
-            <TouchableOpacity 
-              style={[styles.loginButton, loading && styles.loginButtonDisabled]} 
+            <TouchableOpacity
+              style={[
+                styles.loginButton,
+                loading && styles.loginButtonDisabled,
+              ]}
               onPress={handleLogin}
               disabled={loading}
             >
@@ -171,7 +243,12 @@ export default function LoginScreen() {
               ) : (
                 <>
                   <Text style={styles.loginButtonText}>Sign In</Text>
-                  <Ionicons name="arrow-forward" size={20} color="#fff" style={{ marginLeft: 8 }} />
+                  <Ionicons
+                    name="arrow-forward"
+                    size={20}
+                    color="#fff"
+                    style={{ marginLeft: 8 }}
+                  />
                 </>
               )}
             </TouchableOpacity>
@@ -184,7 +261,6 @@ export default function LoginScreen() {
               <Text style={styles.footerLink}> Create a free account</Text>
             </TouchableOpacity>
           </View>
-
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -199,6 +275,27 @@ const styles = StyleSheet.create({
   keyboardView: {
     flex: 1,
   },
+  topBar: {
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === 'android' ? 12 : 4,
+  },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: '#1e1e1e',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#2c2c2c',
+    gap: 6,
+  },
+  backText: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '600',
+  },
   content: {
     flex: 1,
     paddingHorizontal: 24,
@@ -206,13 +303,13 @@ const styles = StyleSheet.create({
   },
   header: {
     marginBottom: 32,
-    alignItems: 'center', 
+    alignItems: 'center',
   },
   logo: {
-    width: 120,          
+    width: 120,
     height: 120,
     marginBottom: 24,
-    borderRadius: 16,    
+    borderRadius: 16,
   },
   title: {
     fontSize: 32,

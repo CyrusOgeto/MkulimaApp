@@ -21,7 +21,7 @@ export interface Course {
   href: string;
 }
 
-// 1. The 5 Hardcoded Fallback Courses
+// Hardcoded Fallback Courses
 export const FALLBACK_COURSES: Course[] = [
   {
     id: "bff72fe9-99fa-4c2d-86b8-856a5a2ac535",
@@ -38,7 +38,7 @@ export const FALLBACK_COURSES: Course[] = [
     lessons: 3,
     badge: true,
     popular: true,
-    image: "https://mkulima.kalro.org/media/courses/images/Chicken_KALRO.png",
+    image: "http://mkulima.kalro.org/media/courses/images/Chicken_KALRO.png",
     alt: "Chicken",
     updated_source_date: null,
     href: "/courses/chicken-farming"
