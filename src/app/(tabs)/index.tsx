@@ -12,49 +12,128 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  View
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { api, endpoints } from '../../api/client';
 import { Course, fetchCourses } from '../../../Data/coursedata';
+
+function extractCourseList(payload: any): Course[] {
+  const raw = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.results)
+    ? payload.results
+    : Array.isArray(payload?.courses)
+    ? payload.courses
+    : Array.isArray(payload?.data)
+    ? payload.data
+    : [];
+
+  return raw
+    .filter((item: any) => item && typeof item === 'object')
+    .map((item: any, idx: number) => ({
+      ...item,
+      id: item.id ?? item.slug ?? idx,
+      slug: item.slug ?? String(item.id ?? idx),
+      title: item.title || item.name || 'Untitled Course',
+      image: item.image || item.thumbnail || item.cover_image || '',
+      level_label: item.level_label || item.level || 'Learn More',
+    }));
+}
 
 export default function HomeScreen() {
   const [courses, setCourses] = useState<Course[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [userName, setUserName] = useState('User');
 
   useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+
     async function loadData() {
       try {
         const savedName = await SecureStore.getItemAsync('userName');
-        if (savedName) setUserName(savedName);
-      } catch (e) {
-        console.log("Could not load user name");
+        if (active && savedName) {
+          setUserName(savedName);
+        }
+      } catch {
+        console.log('Could not load user name');
       }
 
-      const data = await fetchCourses();
-      setCourses(data);
-      setLoading(false);
+      // 1. Immediate offline-first local catalog
+      const localData = await fetchCourses();
+      if (active && Array.isArray(localData) && localData.length > 0) {
+        setCourses(localData);
+        setLoading(false);
+      }
+
+      // 2. Sync live courses from API via centralized client
+      try {
+        const remotePayload = await api.get<any>(endpoints.courses.list, {
+          auth: false,
+          signal: controller.signal,
+        });
+        if (!active) return;
+
+        const remoteCourses = extractCourseList(remotePayload);
+        if (remoteCourses.length > 0) {
+          setCourses(remoteCourses);
+        }
+
+        const token = await SecureStore.getItemAsync('userToken');
+        if (token && active) {
+          await api
+            .get<any>(endpoints.progress.list, { signal: controller.signal })
+            .catch(() => null);
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.warn('Home API sync fallback to local courses:', err?.message);
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
     }
-    loadData();
+
+    void loadData();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
+
+  const filteredCourses = courses.filter((course) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const titleMatch = String(course.title || '').toLowerCase().includes(q);
+    const levelMatch = String(course.level_label || '').toLowerCase().includes(q);
+    const slugMatch = String(course.slug || '').toLowerCase().includes(q);
+    return titleMatch || levelMatch || slugMatch;
+  });
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" />
-      
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Top Header */}
         <View style={styles.header}>
-          <TouchableOpacity 
-            style={styles.userInfo} 
+          <TouchableOpacity
+            style={styles.userInfo}
             onPress={() => router.push('/auth/login')}
             activeOpacity={0.7}
           >
-            <Image 
-              source={require('../../../assets/images/kalro.png')} 
-              style={styles.avatar} 
+            <Image
+              source={require('../../../assets/images/kalro.png')}
+              style={styles.avatar}
             />
             <View style={styles.userTextContainer}>
               <Text style={styles.userName}>{userName}</Text>
@@ -66,9 +145,12 @@ export default function HomeScreen() {
               </View>
             </View>
           </TouchableOpacity>
-          
+
           <View style={styles.headerIcons}>
-            <TouchableOpacity style={styles.iconButton}>
+            <TouchableOpacity
+              style={styles.iconButton}
+              onPress={() => router.push('/webinars/webinars' as any)}
+            >
               <Ionicons name="phone-portrait-outline" size={20} color="#fff" />
             </TouchableOpacity>
             <TouchableOpacity style={styles.iconButton}>
@@ -82,11 +164,18 @@ export default function HomeScreen() {
 
         {/* Search Bar */}
         <View style={styles.searchContainer}>
-          <Ionicons name="search" size={20} color="#a0a0a0" style={styles.searchIcon} />
-          <TextInput 
+          <Ionicons
+            name="search"
+            size={20}
+            color="#a0a0a0"
+            style={styles.searchIcon}
+          />
+          <TextInput
             style={styles.searchInput}
             placeholder="Search by crop, livestock or topic"
             placeholderTextColor="#a0a0a0"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
           />
         </View>
 
@@ -96,31 +185,31 @@ export default function HomeScreen() {
             <ActivityIndicator size="large" color="#fff" />
           </View>
         ) : (
-          <ScrollView 
-            horizontal 
-            showsHorizontalScrollIndicator={false} 
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
             style={styles.heroScrollView}
             contentContainerStyle={styles.heroScrollContent}
           >
-            {courses.map((course, index) => (
-              <TouchableOpacity 
-                key={course.id || index} 
+            {filteredCourses.map((course, index) => (
+              <TouchableOpacity
+                key={course.id || index}
                 style={styles.heroCard}
                 activeOpacity={0.8}
-                onPress={() => router.push(`/course/${course.slug}`)} // <-- Navigation added
+                onPress={() => router.push(`/course/${course.slug}` as any)}
               >
-                <Image 
+                <Image
                   source={
-                    course.image 
-                      ? { uri: course.image } 
+                    course.image
+                      ? { uri: course.image }
                       : require('../../../assets/images/picha.jpg')
-                  } 
-                  style={styles.heroImage} 
+                  }
+                  style={styles.heroImage}
                 />
                 <View style={styles.heroTextContainer}>
                   <Text style={styles.heroTitle}>{course.title}</Text>
                   <Text style={styles.heroSubtitle}>
-                    {course.level_label || "Learn More"}
+                    {course.level_label || 'Learn More'}
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -134,25 +223,37 @@ export default function HomeScreen() {
             <Ionicons name="bulb" size={24} color="#fff" />
             <Text style={styles.gamePassTitle}>Ready to grow with KALRO?</Text>
           </View>
-          <Text style={styles.gamePassSubtitle}>Join over thousands of trainees</Text>
+          <Text style={styles.gamePassSubtitle}>
+            Join over thousands of trainees
+          </Text>
         </TouchableOpacity>
 
         {/* Continue Learning Section */}
         <Text style={styles.sectionTitle}>Continue learning</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
-          {courses.slice(0, 5).map((course, index) => (
-            <TouchableOpacity 
-              key={`continue-${course.id || index}`} 
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.horizontalScroll}
+        >
+          {filteredCourses.slice(0, 5).map((course, index) => (
+            <TouchableOpacity
+              key={`continue-${course.id || index}`}
               style={styles.gameCard}
               activeOpacity={0.8}
-              onPress={() => router.push(`/course/${course.slug}`)} // <-- Navigation added
+              onPress={() => router.push(`/course/${course.slug}` as any)}
             >
-              <Image 
-                source={course.image ? { uri: course.image } : require('../../../assets/images/picha.jpg')} 
-                style={styles.gameImage} 
+              <Image
+                source={
+                  course.image
+                    ? { uri: course.image }
+                    : require('../../../assets/images/picha.jpg')
+                }
+                style={styles.gameImage}
               />
               <View style={styles.cardOverlay}>
-                <Text style={styles.cardTitle} numberOfLines={1}>{course.title}</Text>
+                <Text style={styles.cardTitle} numberOfLines={1}>
+                  {course.title}
+                </Text>
               </View>
             </TouchableOpacity>
           ))}
@@ -169,7 +270,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingTop: Platform.OS === 'android' ? 40 : 10,
-    paddingBottom: 20, 
+    paddingBottom: 20,
   },
   header: {
     flexDirection: 'row',
@@ -371,5 +472,5 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 12,
     fontWeight: 'bold',
-  }
+  },
 });

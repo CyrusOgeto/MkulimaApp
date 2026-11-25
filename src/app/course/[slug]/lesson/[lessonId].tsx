@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -15,15 +15,44 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { DETAILED_COURSES } from '../../../../../Data/detailedcourses';
+import { API_ORIGIN, api, endpoints } from '../../../../api/client';
+
+interface LessonResourceItem {
+  id?: string | number;
+  title?: string;
+  name?: string;
+  provider?: string;
+  author?: string;
+  url?: string;
+  file_url?: string;
+  download_url?: string;
+  file?: string;
+  kind?: 'ebook' | 'tool' | 'file';
+}
+
 interface LessonDetail {
   id?: string | number;
   slug?: string;
   title?: string;
   type?: string;
   minutes?: number;
+  duration?: string | number;
+  level?: string;
+  difficulty?: string;
+  language?: string;
+  languages?: string;
+  category?: string;
+  course_title?: string;
   description?: string;
   content?: string;
   body?: string;
+  completed?: boolean;
+  resources?: LessonResourceItem[];
+  extension_materials?: LessonResourceItem[];
+  ebooks?: LessonResourceItem[];
+  digital_tools?: LessonResourceItem[];
+  tools?: LessonResourceItem[];
   video_resource_file?: string | { url?: string; file?: string };
   resource_file?: string | { url?: string; file?: string };
   video_url?: string;
@@ -36,34 +65,58 @@ interface LessonDetail {
   url?: string;
 }
 
-const API_BASE = 'https://mkulima.kalro.org/api/v1';
-const MEDIA_BASE = 'https://mkulima.kalro.org';
-
-function getLessonEndpoint(courseSlug: string, lessonId: string) {
-  return `${API_BASE}/courses/${encodeURIComponent(
-    courseSlug
-  )}/lessons/${encodeURIComponent(lessonId)}/`;
+interface OutlineLessonItem {
+  id: string;
+  slug?: string;
+  title: string;
+  minutes?: number;
+  completed?: boolean;
+  type?: string;
+  mediaUrl?: string;
 }
+
+interface OutlineSection {
+  id: string;
+  title: string;
+  lessons: OutlineLessonItem[];
+}
+
+interface ProgressRecord {
+  id?: string;
+  course_slug: string;
+  course_title?: string;
+  completed_count?: number;
+  total_count?: number;
+  percent?: number;
+  last_lesson_id?: string | null;
+  last_lesson_slug?: string | null;
+}
+
+const DEFAULT_TOOLS: Required<Pick<LessonResourceItem, 'id' | 'title' | 'provider' | 'url'>>[] = [
+  {
+    id: 'kalro-selector',
+    title: 'KALRO Selector',
+    provider: 'KALRO',
+    url: API_ORIGIN,
+  },
+  {
+    id: 'kalro-timps',
+    title: 'KALRO TIMPs',
+    provider: 'KALRO',
+    url: API_ORIGIN,
+  },
+];
 
 function normalizeMediaUrl(value: any): string {
   if (typeof value !== 'string' || !value.trim()) return '';
-
   const url = value.trim();
-
-  if (url.startsWith('//')) {
-    return `https:${url}`;
-  }
-
-  if (url.startsWith('/')) {
-    return `${MEDIA_BASE}${url}`;
-  }
-
+  if (url.startsWith('//')) return `https:${url}`;
+  if (url.startsWith('/')) return `${API_ORIGIN}${url}`;
   return url;
 }
 
 function extractUrl(item: any): string {
   if (!item || typeof item !== 'object') return '';
-
   const data = item.lesson ?? item;
 
   const candidates = [
@@ -83,46 +136,136 @@ function extractUrl(item: any): string {
     if (typeof candidate === 'string' && candidate.trim()) {
       return normalizeMediaUrl(candidate);
     }
-
     if (candidate && typeof candidate === 'object') {
       const nested =
-        candidate.url ||
-        candidate.file_url ||
-        candidate.file ||
-        candidate.uri;
-
+        candidate.url || candidate.file_url || candidate.file || candidate.uri;
       const normalized = normalizeMediaUrl(nested);
       if (normalized) return normalized;
     }
   }
-
   return '';
 }
 
-function LessonVideoPlayer({
-  uri,
-  title,
-}: {
-  uri: string;
-  title: string;
-}) {
-  const player = useVideoPlayer(
-    {
-      uri,
-      metadata: { title },
-    },
-    (instance) => {
-      instance.loop = false;
-    }
+function parseMinutes(lesson: any): number | undefined {
+  if (typeof lesson?.minutes === 'number' && lesson.minutes > 0) {
+    return lesson.minutes;
+  }
+  if (typeof lesson?.duration === 'number' && lesson.duration > 0) {
+    return lesson.duration;
+  }
+  if (typeof lesson?.duration === 'string') {
+    const match = lesson.duration.match(/(\d+)/);
+    if (match) return Number(match[1]);
+  }
+  return undefined;
+}
+
+function buildCourseOutline(
+  courseSlug: string,
+  currentLessonId: string,
+  currentLessonTitle?: string
+): OutlineSection[] {
+  const list = Array.isArray(DETAILED_COURSES) ? DETAILED_COURSES : [];
+  const course: any = list.find(
+    (c: any) => String(c?.slug || '').toLowerCase() === courseSlug.toLowerCase()
   );
+
+  const rawGroups =
+    course?.modules || course?.sections || course?.curriculum || course?.chapters;
+
+  if (Array.isArray(rawGroups) && rawGroups.length > 0) {
+    return rawGroups.map((grp: any, gIdx: number) => {
+      const rawLessons = Array.isArray(grp?.lessons)
+        ? grp.lessons
+        : Array.isArray(grp?.items)
+        ? grp.items
+        : [];
+      return {
+        id: String(grp?.id ?? grp?.slug ?? `section-${gIdx}`),
+        title: String(grp?.title || grp?.name || `Module ${gIdx + 1}`),
+        lessons: rawLessons.map((l: any, lIdx: number) => ({
+          id: String(l?.id ?? l?.slug ?? `${gIdx}-${lIdx}`),
+          slug: l?.slug ? String(l.slug) : undefined,
+          title: String(l?.title || l?.name || `Lesson ${lIdx + 1}`),
+          minutes: parseMinutes(l),
+          completed: Boolean(l?.completed),
+          type: l?.type,
+          mediaUrl: extractUrl(l),
+        })),
+      };
+    });
+  }
+
+  if (Array.isArray(course?.lessons) && course.lessons.length > 0) {
+    return [
+      {
+        id: `${courseSlug}-outline`,
+        title: course?.title || 'Course Lessons',
+        lessons: course.lessons.map((l: any, idx: number) => ({
+          id: String(l?.id ?? l?.slug ?? `lesson-${idx}`),
+          slug: l?.slug ? String(l.slug) : undefined,
+          title: String(l?.title || l?.name || `Lesson ${idx + 1}`),
+          minutes: parseMinutes(l),
+          completed: Boolean(l?.completed),
+          type: l?.type,
+          mediaUrl: extractUrl(l),
+        })),
+      },
+    ];
+  }
+
+  return [
+    {
+      id: `${courseSlug}-default`,
+      title: course?.title || 'Course Outline',
+      lessons: [
+        {
+          id: currentLessonId || '1',
+          title: currentLessonTitle || 'Current Lesson',
+          completed: false,
+        },
+      ],
+    },
+  ];
+}
+
+function findMatchingProgressRecord(
+  payload: any,
+  courseSlug: string
+): ProgressRecord | null {
+  const results = Array.isArray(payload?.results)
+    ? payload.results
+    : Array.isArray(payload)
+    ? payload
+    : [];
+
+  return (
+    results.find(
+      (item: any) =>
+        String(item?.course_slug || '').toLowerCase() === courseSlug.toLowerCase()
+    ) || null
+  );
+}
+
+function isAuthError(err: any): boolean {
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    err?.status === 401 ||
+    err?.status === 403 ||
+    msg.includes('(401)') ||
+    msg.includes('token_not_valid') ||
+    msg.includes('token is expired')
+  );
+}
+
+function LessonVideoPlayer({ uri, title }: { uri: string; title: string }) {
+  const player = useVideoPlayer({ uri, metadata: { title } }, (instance) => {
+    instance.loop = false;
+  });
 
   useEffect(() => {
     if (!uri) return;
-
-    player.replaceAsync({
-      uri,
-      metadata: { title },
-    }).catch((error) => {
+    player.replaceAsync({ uri, metadata: { title } }).catch((error) => {
       console.warn('Video playback error:', error);
     });
   }, [player, uri, title]);
@@ -141,20 +284,16 @@ function LessonVideoPlayer({
 }
 
 export default function LessonScreen() {
-  // These parameters come from CourseDetailScreen.
-  const { slug, lessonId, title, type, mediaUrl } =
-    useLocalSearchParams<{
-      slug: string;
-      lessonId: string;
-      title?: string;
-      type?: string;
-      mediaUrl?: string;
-    }>();
+  const { slug, lessonId, title, type, mediaUrl } = useLocalSearchParams<{
+    slug: string;
+    lessonId: string;
+    title?: string;
+    type?: string;
+    mediaUrl?: string;
+  }>();
 
   const courseSlug = Array.isArray(slug) ? slug[0] : slug || '';
-  const resolvedLessonId = Array.isArray(lessonId)
-    ? lessonId[0]
-    : lessonId || '';
+  const resolvedLessonId = Array.isArray(lessonId) ? lessonId[0] : lessonId || '';
 
   const [username, setUsername] = useState('');
   const [lesson, setLesson] = useState<LessonDetail>({
@@ -163,22 +302,318 @@ export default function LessonScreen() {
     type: type || 'text',
   });
 
+  const [completedIds, setCompletedIds] = useState<Record<string, boolean>>({});
+  const [progressRecord, setProgressRecord] = useState<ProgressRecord | null>(null);
+  const [savingProgress, setSavingProgress] = useState(false);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState('');
   const [actionError, setActionError] = useState('');
 
-  const lessonEndpoint =
-    courseSlug && resolvedLessonId
-      ? getLessonEndpoint(courseSlug, resolvedLessonId)
-      : '';
+  const matchedCourse: any = useMemo(() => {
+    const list = Array.isArray(DETAILED_COURSES) ? DETAILED_COURSES : [];
+    return list.find(
+      (c: any) => String(c?.slug || '').toLowerCase() === courseSlug.toLowerCase()
+    );
+  }, [courseSlug]);
 
-  // Fetch the actual lesson using the saved authentication token.
+  const outlineSections = useMemo(
+    () => buildCourseOutline(courseSlug, resolvedLessonId, lesson.title || title),
+    [courseSlug, resolvedLessonId, lesson.title, title]
+  );
+
+  const flatLessons = useMemo(() => {
+    const items: OutlineLessonItem[] = [];
+    for (const sec of outlineSections) {
+      for (const item of sec.lessons) {
+        items.push({
+          ...item,
+          completed: Boolean(item.completed || completedIds[String(item.id)]),
+        });
+      }
+    }
+    return items;
+  }, [outlineSections, completedIds]);
+
+  const currentLessonIndex = useMemo(
+    () =>
+      flatLessons.findIndex((item) => String(item.id) === String(resolvedLessonId)),
+    [flatLessons, resolvedLessonId]
+  );
+
+  const previousLesson =
+    currentLessonIndex > 0 ? flatLessons[currentLessonIndex - 1] : null;
+  const nextLesson =
+    currentLessonIndex >= 0 && currentLessonIndex < flatLessons.length - 1
+      ? flatLessons[currentLessonIndex + 1]
+      : null;
+
+  const isCurrentCompleted = Boolean(
+    lesson.completed || completedIds[String(resolvedLessonId)]
+  );
+
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (outlineSections.length === 0) return;
+    setExpandedSections((prev) => {
+      const next = { ...prev };
+      let hasActiveSection = false;
+      outlineSections.forEach((sec, idx) => {
+        const containsCurrent = sec.lessons.some(
+          (l) => String(l.id) === String(resolvedLessonId)
+        );
+        if (containsCurrent) {
+          next[sec.id] = true;
+          hasActiveSection = true;
+        } else if (next[sec.id] === undefined) {
+          next[sec.id] = idx === 0;
+        }
+      });
+      if (!hasActiveSection && outlineSections[0]) {
+        next[outlineSections[0].id] = true;
+      }
+      return next;
+    });
+  }, [outlineSections, resolvedLessonId]);
+
+  const { totalLessonsCount, completedLessonsCount, completionPercent } = useMemo(() => {
+    const outlineTotal = flatLessons.length;
+    const total =
+      typeof progressRecord?.total_count === 'number' && progressRecord.total_count > 0
+        ? progressRecord.total_count
+        : outlineTotal;
+
+    const localCompletedCount = flatLessons.filter((item) => item.completed).length;
+    const completed =
+      typeof progressRecord?.completed_count === 'number'
+        ? progressRecord.completed_count
+        : localCompletedCount;
+
+    const pct =
+      typeof progressRecord?.percent === 'number'
+        ? progressRecord.percent
+        : total > 0
+        ? Math.round((completed / total) * 100)
+        : 0;
+
+    return {
+      totalLessonsCount: total,
+      completedLessonsCount: completed,
+      completionPercent: pct,
+    };
+  }, [flatLessons, progressRecord]);
+
+  const extensionMaterials = useMemo(() => {
+    const combined = [
+      ...(Array.isArray(lesson.extension_materials) ? lesson.extension_materials : []),
+      ...(Array.isArray(lesson.ebooks) ? lesson.ebooks : []),
+      ...(Array.isArray(lesson.resources)
+        ? lesson.resources.filter((r) => r.kind !== 'tool')
+        : []),
+    ];
+
+    return combined.map((item, idx) => ({
+      id: String(item.id ?? `ext-${idx}`),
+      title: String(
+        item.title ||
+          item.name ||
+          'Inventory of Climate Smart Agriculture Technologies, Innovations and Management Practices (TIMPs) for Beef Value Chain'
+      ),
+      provider: String(item.provider || item.author || 'KALRO'),
+      url: extractUrl(item),
+    }));
+  }, [lesson]);
+
+  const digitalTools = useMemo(() => {
+    const rawTools = [
+      ...(Array.isArray(lesson.digital_tools) ? lesson.digital_tools : []),
+      ...(Array.isArray(lesson.tools) ? lesson.tools : []),
+      ...(Array.isArray(lesson.resources)
+        ? lesson.resources.filter((r) => r.kind === 'tool')
+        : []),
+    ];
+
+    if (rawTools.length > 0) {
+      return rawTools.map((tool, idx) => ({
+        id: String(tool.id ?? `tool-${idx}`),
+        title: String(tool.title || tool.name || `KALRO Tool ${idx + 1}`),
+        provider: String(tool.provider || 'KALRO'),
+        url: extractUrl(tool) || API_ORIGIN,
+      }));
+    }
+
+    return DEFAULT_TOOLS;
+  }, [lesson]);
+
+  const toggleSection = (sectionId: string) => {
+    setExpandedSections((prev) => ({
+      ...prev,
+      [sectionId]: !prev[sectionId],
+    }));
+  };
+
+  const navigateToLesson = (item: OutlineLessonItem) => {
+    if (String(item.id) === String(resolvedLessonId)) return;
+    router.replace({
+      pathname: '/course/[slug]/lesson/[lessonId]',
+      params: {
+        slug: courseSlug,
+        lessonId: String(item.id),
+        title: item.title,
+        type: item.type,
+        mediaUrl: item.mediaUrl,
+      },
+    });
+  };
+
+  const fetchProgressListSafely = async (signal?: AbortSignal) => {
+    const progressListPath =
+      typeof endpoints?.progress?.list === 'string'
+        ? endpoints.progress.list
+        : '/api/v1/progress/';
+    try {
+      return await api.get<any>(progressListPath, signal ? { signal } : undefined);
+    } catch {
+      return null;
+    }
+  };
+
+  const callToggleEndpoint = async (
+    targetId: string,
+    completed: boolean
+  ) => {
+    const togglePath =
+      typeof endpoints?.lessons?.toggle === 'function'
+        ? endpoints.lessons.toggle(targetId)
+        : `/api/v1/progress/lessons/${encodeURIComponent(String(targetId))}/toggle/`;
+
+    try {
+      return await api.post<any>(togglePath, { completed });
+    } catch (err: any) {
+      if (isAuthError(err)) throw err;
+
+      const fallbackPath = completed
+        ? typeof endpoints?.lessons?.complete === 'function'
+          ? endpoints.lessons.complete(targetId)
+          : `/api/v1/progress/lessons/${encodeURIComponent(String(targetId))}/complete/`
+        : typeof endpoints?.lessons?.uncomplete === 'function'
+        ? endpoints.lessons.uncomplete(targetId)
+        : `/api/v1/progress/lessons/${encodeURIComponent(String(targetId))}/uncomplete/`;
+
+      return await api.post<any>(fallbackPath, { completed });
+    }
+  };
+
+  const writeLessonProgress = async (
+    targetLessonId: string,
+    completed: boolean,
+    optimisticCompletedCount: number,
+    totalCount: number
+  ) => {
+    if (!courseSlug || !targetLessonId) return;
+    setActionError('');
+    setSavingProgress(true);
+
+    const apiLessonId =
+      lesson.id !== undefined && lesson.id !== null
+        ? String(lesson.id)
+        : String(targetLessonId);
+
+    try {
+      await callToggleEndpoint(apiLessonId, completed);
+
+      const listPayload = await fetchProgressListSafely();
+      const matched = findMatchingProgressRecord(listPayload, courseSlug);
+
+      if (matched) {
+        setProgressRecord(matched);
+      } else {
+        const safeTotal =
+          typeof progressRecord?.total_count === 'number' && progressRecord.total_count > 0
+            ? progressRecord.total_count
+            : totalCount;
+        const safeCompleted = Math.max(0, optimisticCompletedCount);
+        const safePercent =
+          safeTotal > 0 ? Math.min(100, Math.round((safeCompleted / safeTotal) * 100)) : 0;
+
+        setProgressRecord((prev) => ({
+          ...(prev || { course_slug: courseSlug }),
+          course_slug: courseSlug,
+          completed_count: safeCompleted,
+          total_count: safeTotal,
+          percent: safePercent,
+          last_lesson_id: apiLessonId,
+          last_lesson_slug: lesson.slug ?? prev?.last_lesson_slug ?? null,
+        }));
+      }
+    } catch (err: any) {
+      if (isAuthError(err)) {
+        setActionError('Session expired. Sign in again to save progress.');
+      } else {
+        setActionError(err?.message || 'Failed to sync progress.');
+      }
+    } finally {
+      setSavingProgress(false);
+    }
+  };
+
+  const handleToggleComplete = () => {
+    if (!resolvedLessonId || savingProgress) return;
+    const nextCompleted = !isCurrentCompleted;
+    const key = String(resolvedLessonId);
+
+    const nextMap: Record<string, boolean> = {
+      ...completedIds,
+      [key]: nextCompleted,
+    };
+    if (lesson.id !== undefined && lesson.id !== null) {
+      nextMap[String(lesson.id)] = nextCompleted;
+    }
+
+    const total = Math.max(
+      flatLessons.length,
+      typeof progressRecord?.total_count === 'number' ? progressRecord.total_count : 0
+    );
+    const baseCompleted =
+      typeof progressRecord?.completed_count === 'number'
+        ? progressRecord.completed_count
+        : flatLessons.filter((item) => item.completed).length;
+    const delta = nextCompleted ? 1 : -1;
+    const nextCompletedCount = Math.max(
+      0,
+      total > 0 ? Math.min(total, baseCompleted + delta) : baseCompleted + delta
+    );
+
+    setCompletedIds(nextMap);
+    setLesson((prev) => ({
+      ...prev,
+      completed: nextCompleted,
+    }));
+
+    void writeLessonProgress(key, nextCompleted, nextCompletedCount, total).catch(() => {
+      setActionError('Failed to sync progress.');
+    });
+  };
+
+  const handleBackToCourse = () => {
+    if (courseSlug) {
+      router.replace({
+        pathname: '/course/[slug]',
+        params: { slug: courseSlug },
+      });
+    } else if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  };
+
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
 
-    async function fetchLiveLesson() {
-      if (!lessonEndpoint) {
+    async function fetchLesson() {
+      if (!courseSlug || !resolvedLessonId) {
         setFetchError('Course slug or lesson ID is missing.');
         setLoading(false);
         return;
@@ -188,179 +623,128 @@ export default function LessonScreen() {
       setFetchError('');
 
       try {
-        const [token, storedName] = await Promise.all([
-          SecureStore.getItemAsync('userToken'),
-          SecureStore.getItemAsync('userName'),
+        const storedName = await SecureStore.getItemAsync('userName').catch(() => null);
+        if (!active) return;
+        if (storedName) setUsername(storedName);
+
+        const [lessonPayload, progressListPayload] = await Promise.all([
+          api.lessons.detail(courseSlug, resolvedLessonId, controller.signal),
+          fetchProgressListSafely(controller.signal),
         ]);
-        console.log('Stored token present:', Boolean(token), 'userName:', storedName);
-
         if (!active) return;
 
-        if (storedName) {
-          setUsername(storedName);
-        }
-
-        const headers: Record<string, string> = {
-          Accept: 'application/json',
-        };
-
-        if (token) {
-          headers.Authorization =
-            token.startsWith('Bearer ') ||
-            token.startsWith('Token ')
-              ? token
-              : `Bearer ${token}`;
-        }
-
-        // Retrieve the username if it was not saved at login.
-        if (token && !storedName) {
-          const meResponse = await fetch(`${API_BASE}/auth/me/`, {
-            method: 'GET',
-            headers,
-            signal: controller.signal,
-          });
-
-          if (meResponse.ok && active) {
-            const meData = await meResponse.json();
-
-            const name =
-              meData?.username ||
-              meData?.name ||
-              meData?.full_name ||
-              meData?.email ||
-              '';
-
-            if (name) {
-              setUsername(String(name));
-              await SecureStore.setItemAsync(
-                'userName',
-                String(name)
-              );
-            }
-          }
-        }
-
-        // This is the primary lesson request.
-        const response = await fetch(lessonEndpoint, {
-          method: 'GET',
-          headers,
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          const errorText = await response.text();
-
-          throw new Error(
-            `Lesson request failed (${response.status}): ${errorText}`
-          );
-        }
-
-        const payload = await response.json();
-
-        if (!active) return;
-
-        // Supports both { lesson: {...} } and direct lesson responses.
-        const liveLesson: LessonDetail =
-          payload?.lesson ?? payload;
-
+        const liveLesson: LessonDetail = lessonPayload?.lesson ?? lessonPayload;
         if (!liveLesson || typeof liveLesson !== 'object') {
           throw new Error('The API returned an invalid lesson.');
         }
 
-        // API data overrides the information passed by navigation.
-        setLesson((previous) => ({
-          ...previous,
+        setLesson((prev) => ({
+          ...prev,
           ...liveLesson,
-          title: liveLesson.title || previous.title || 'Lesson',
-          type: liveLesson.type || previous.type || 'text',
+          title: liveLesson.title || prev.title || 'Lesson',
+          type: liveLesson.type || prev.type || 'text',
         }));
 
-        console.log('LESSON API RESPONSE:', payload);
-        console.log('LESSON VIDEO URL:', extractUrl(payload));
+        if (typeof liveLesson.completed === 'boolean') {
+          setCompletedIds((prev) => ({
+            ...prev,
+            [String(resolvedLessonId)]: Boolean(liveLesson.completed),
+            ...(liveLesson.id !== undefined && liveLesson.id !== null
+              ? { [String(liveLesson.id)]: Boolean(liveLesson.completed) }
+              : {}),
+          }));
+        }
+
+        const matchedProgress = findMatchingProgressRecord(
+          progressListPayload,
+          courseSlug
+        );
+        if (matchedProgress && active) {
+          setProgressRecord(matchedProgress);
+        }
       } catch (error: any) {
         if (error?.name === 'AbortError') return;
-
-        console.error('Lesson retrieval error:', error);
-
         if (active) {
-          setFetchError(
-            error?.message || 'Unable to retrieve lesson content.'
-          );
+          if (isAuthError(error)) {
+            setFetchError('Session expired. Please sign in again.');
+          } else {
+            setFetchError(error?.message || 'Failed to load lesson.');
+          }
         }
       } finally {
-        if (active) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
     }
 
-    fetchLiveLesson();
+    fetchLesson().catch(() => {
+      if (active) {
+        setFetchError('Failed to load lesson.');
+        setLoading(false);
+      }
+    });
 
     return () => {
       active = false;
       controller.abort();
     };
-  }, [lessonEndpoint]);
+  }, [courseSlug, resolvedLessonId]);
 
-  // Prefer the live API URL. Use the navigation URL only as fallback.
-  const resolvedUrl =
-    extractUrl(lesson) || normalizeMediaUrl(mediaUrl);
-
+  const resolvedMediaUrl = extractUrl(lesson) || normalizeMediaUrl(mediaUrl);
   const normalizedType = (lesson.type || 'text').toLowerCase();
-
   const isVideo =
     normalizedType === 'video' ||
-    /\.(mp4|m3u8|mov|m4v|webm)(\?|#|$)/i.test(resolvedUrl);
+    /\.(mp4|m3u8|mov|m4v|webm)(\?|#|$)/i.test(resolvedMediaUrl);
+  const isResource = normalizedType === 'resource' || normalizedType === 'pdf';
 
-  const isResource =
-    normalizedType === 'resource' ||
-    normalizedType === 'pdf';
-
-  const handleOpenResource = async () => {
+  const handleOpenExternalUrl = async (targetUrl?: string, fallbackError?: string) => {
     setActionError('');
-
-    if (!resolvedUrl) {
-      setActionError(
-        'No file or media URL was returned by the lesson API.'
-      );
+    const finalUrl = normalizeMediaUrl(targetUrl) || resolvedMediaUrl;
+    if (!finalUrl) {
+      setActionError(fallbackError || 'No file or resource URL is available.');
       return;
     }
-
     try {
-      const supported = await Linking.canOpenURL(resolvedUrl);
-
+      const supported = await Linking.canOpenURL(finalUrl);
       if (!supported) {
-        setActionError('Cannot open this resource on this device.');
+        setActionError('Cannot open this link on this device.');
         return;
       }
-
-      await Linking.openURL(resolvedUrl);
+      await Linking.openURL(finalUrl);
     } catch {
-      setActionError('Failed to open the lesson resource.');
+      setActionError('Failed to open the link.');
     }
   };
+
+  const categoryLabel = String(
+    lesson.category || matchedCourse?.category || matchedCourse?.title || 'COURSE LESSON'
+  ).toUpperCase();
+  const levelLabel = String(lesson.level || lesson.difficulty || 'Beginner');
+  const languageLabel = String(lesson.language || lesson.languages || 'English · Kiswahili');
+  const lessonMinutes = parseMinutes(lesson);
+  const aboutText = lesson.body || lesson.content || lesson.description || '';
+  const activeEndpointPath =
+    courseSlug && resolvedLessonId
+      ? endpoints.lessons.detail(courseSlug, resolvedLessonId)
+      : '';
 
   return (
     <SafeAreaView style={styles.container}>
       {/* TOP BAR */}
       <View style={styles.topBar}>
         <TouchableOpacity
-          style={styles.backButton}
+          style={styles.backBtn}
           onPress={() => router.back()}
           activeOpacity={0.75}
         >
-          <Ionicons name="arrow-back" size={20} color="#fff" />
-          <Text style={styles.backText}>Back</Text>
+          <Ionicons name="chevron-back" size={22} color="#fff" />
         </TouchableOpacity>
 
-        <View style={styles.userBadge}>
-          <Ionicons
-            name="person-circle-outline"
-            size={16}
-            color="#107C10"
-          />
-          <Text style={styles.userBadgeText} numberOfLines={1}>
-            {username || 'Signed in'}
+        <View style={styles.topHeaderText}>
+          <Text style={styles.topTitle} numberOfLines={1}>
+            {lesson.title || 'Lesson'}
+          </Text>
+          <Text style={styles.topSubtitle} numberOfLines={1}>
+            {categoryLabel} · {username || 'Signed in'}
           </Text>
         </View>
       </View>
@@ -369,174 +753,310 @@ export default function LessonScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* LESSON INFORMATION */}
-        <View style={styles.metaRow}>
-          <View style={styles.typePill}>
-            <Ionicons
-              name={
-                isVideo
-                  ? 'play-circle-outline'
-                  : isResource
-                  ? 'cloud-download-outline'
-                  : normalizedType === 'quiz'
-                  ? 'help-circle-outline'
-                  : 'document-text-outline'
-              }
-              size={15}
-              color="#107C10"
-            />
-
-            <Text style={styles.typePillText}>
-              {normalizedType.toUpperCase()}
-            </Text>
-          </View>
-
-          {typeof lesson.minutes === 'number' &&
-            lesson.minutes > 0 && (
-              <Text style={styles.metaText}>
-                {lesson.minutes} min
-              </Text>
-            )}
-        </View>
-
-        <Text style={styles.title}>
-          {lesson.title || 'Lesson'}
-        </Text>
-
-        {/* LOADING */}
-        {loading && (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator size="large" color="#107C10" />
-            <Text style={styles.mutedText}>
-              Loading lesson content...
-            </Text>
-          </View>
-        )}
-
-        {/* API ERROR */}
-        {!loading && fetchError !== '' && (
-          <View style={styles.errorBox}>
-            <Ionicons
-              name="warning-outline"
-              size={18}
-              color="#ff4d4d"
-            />
-            <Text style={styles.errorText}>{fetchError}</Text>
-          </View>
-        )}
-
-        {/* VIDEO LESSON */}
+        {/* VIDEO AT THE TOP */}
         {!loading && !fetchError && isVideo && (
-          <View style={styles.mediaCard}>
-            {resolvedUrl ? (
+          <View style={styles.block}>
+            {resolvedMediaUrl ? (
               <LessonVideoPlayer
-                uri={resolvedUrl}
+                uri={resolvedMediaUrl}
                 title={lesson.title || 'Lesson Video'}
               />
             ) : (
-              <View style={styles.placeholderWrapper}>
-                <Ionicons
-                  name="videocam-outline"
-                  size={42}
-                  color="#777"
-                />
-                <Text style={styles.cardSubtext}>
-                  No video URL was returned by the API.
-                </Text>
-              </View>
+              <Text style={styles.mutedText}>No video URL returned.</Text>
             )}
           </View>
         )}
 
-        {/* PDF AND RESOURCE LESSONS */}
-        {!loading && !fetchError && isResource && (
-          <View style={styles.mediaCard}>
-            <Text style={styles.cardHeading}>
-              Lesson File / Resource
-            </Text>
-
-            <Text style={styles.cardSubtext}>
-              {resolvedUrl || 'No resource URL was returned.'}
-            </Text>
-
+        {/* LESSON INFO PILLS */}
+        <View style={styles.block}>
+          <Text style={styles.blockTitle}>About this lesson</Text>
+          <View style={styles.pillRow}>
+            {typeof lessonMinutes === 'number' && lessonMinutes > 0 && (
+              <View style={styles.pill}>
+                <Ionicons name="time-outline" size={14} color="#fff" />
+                <Text style={styles.pillText}>{lessonMinutes} min</Text>
+              </View>
+            )}
+            <View style={styles.pill}>
+              <Ionicons name="bar-chart-outline" size={14} color="#fff" />
+              <Text style={styles.pillText}>{levelLabel}</Text>
+            </View>
+            <View style={styles.pill}>
+              <Ionicons name="globe-outline" size={14} color="#fff" />
+              <Text style={styles.pillText}>{languageLabel}</Text>
+            </View>
             <TouchableOpacity
-              style={[
-                styles.primaryButton,
-                !resolvedUrl && styles.disabledButton,
-              ]}
-              onPress={handleOpenResource}
-              disabled={!resolvedUrl}
-              activeOpacity={0.8}
+              style={[styles.pill, isCurrentCompleted && styles.pillActive]}
+              onPress={handleToggleComplete}
+              disabled={savingProgress}
+              activeOpacity={0.75}
             >
               <Ionicons
-                name="open-outline"
-                size={18}
-                color="#fff"
+                name={isCurrentCompleted ? 'checkmark-circle' : 'ellipse-outline'}
+                size={14}
+                color={isCurrentCompleted ? '#4cd964' : '#fff'}
               />
-              <Text style={styles.primaryButtonText}>
-                Open File / PDF
+              <Text style={styles.pillText}>
+                {savingProgress
+                  ? 'Saving...'
+                  : isCurrentCompleted
+                  ? 'Completed'
+                  : 'Mark complete'}
               </Text>
+            </TouchableOpacity>
+          </View>
+
+          {aboutText ? (
+            <Text style={styles.bodyText}>{aboutText}</Text>
+          ) : null}
+          {activeEndpointPath ? (
+            <Text style={styles.mutedText}>{activeEndpointPath}</Text>
+          ) : null}
+        </View>
+
+        {loading && (
+          <View style={styles.loadingRow}>
+            <ActivityIndicator size="small" color="#fff" />
+            <Text style={styles.mutedText}>Loading...</Text>
+          </View>
+        )}
+
+        {!loading && fetchError !== '' && (
+          <Text style={styles.errorText}>{fetchError}</Text>
+        )}
+
+        {/* DIRECT FILE / PDF */}
+        {!loading && !fetchError && isResource && (
+          <View style={styles.block}>
+            <Text style={styles.blockTitle}>File</Text>
+            <TouchableOpacity
+              style={styles.pill}
+              onPress={() =>
+                handleOpenExternalUrl(
+                  resolvedMediaUrl,
+                  'No file URL returned by the API.'
+                )
+              }
+              activeOpacity={0.75}
+            >
+              <Ionicons name="document-outline" size={14} color="#fff" />
+              <Text style={styles.pillText}>Open file</Text>
             </TouchableOpacity>
           </View>
         )}
 
-        {/* QUIZ LESSON */}
-        {!loading && !fetchError && normalizedType === 'quiz' && (
-          <View style={styles.mediaCard}>
-            <Text style={styles.cardHeading}>Lesson Quiz</Text>
-            <Text style={styles.cardSubtext}>
-              {lesson.description ||
-                'Quiz questions and submission handling can be connected here.'}
-            </Text>
-          </View>
-        )}
-
-        {/* TEXT LESSON */}
-        {!loading &&
-          !fetchError &&
-          !isVideo &&
-          !isResource &&
-          normalizedType !== 'quiz' && (
-            <View style={styles.bodyCard}>
-              <Text style={styles.cardHeading}>Lesson Notes</Text>
-
-              <Text style={styles.bodyText}>
-                {lesson.content ||
-                  lesson.body ||
-                  lesson.description ||
-                  'No reading text was returned by the API.'}
-              </Text>
-
-              {resolvedUrl ? (
+        {/* LESSON RESOURCES */}
+        {!loading && !fetchError && (
+          <View style={styles.block}>
+            <Text style={styles.blockTitle}>Extension materials</Text>
+            <View style={styles.pillRow}>
+              {extensionMaterials.length > 0 ? (
+                extensionMaterials.map((mat) => (
+                  <TouchableOpacity
+                    key={mat.id}
+                    style={styles.pill}
+                    onPress={() =>
+                      handleOpenExternalUrl(
+                        mat.url,
+                        'No download link available for this material.'
+                      )
+                    }
+                    activeOpacity={0.75}
+                  >
+                    <Ionicons name="download-outline" size={14} color="#fff" />
+                    <Text style={styles.pillText} numberOfLines={1}>
+                      {mat.title}
+                    </Text>
+                  </TouchableOpacity>
+                ))
+              ) : (
                 <TouchableOpacity
-                  style={styles.primaryButton}
-                  onPress={handleOpenResource}
-                  activeOpacity={0.8}
+                  style={styles.pill}
+                  onPress={() =>
+                    handleOpenExternalUrl(
+                      resolvedMediaUrl,
+                      'No downloadable file URL attached to this lesson.'
+                    )
+                  }
+                  activeOpacity={0.75}
                 >
-                  <Ionicons
-                    name="open-outline"
-                    size={18}
-                    color="#fff"
-                  />
-                  <Text style={styles.primaryButtonText}>
-                    Open Attached Media
+                  <Ionicons name="download-outline" size={14} color="#fff" />
+                  <Text style={styles.pillText}>
+                    TIMPs for Beef Value Chain
                   </Text>
                 </TouchableOpacity>
-              ) : null}
+              )}
             </View>
-          )}
 
-        {/* RESOURCE ACTION ERROR */}
-        {actionError !== '' && (
-          <View style={styles.errorBox}>
-            <Ionicons
-              name="warning-outline"
-              size={18}
-              color="#ff4d4d"
-            />
-            <Text style={styles.errorText}>{actionError}</Text>
+            <Text style={[styles.blockTitle, styles.subBlockTitle]}>
+              KALRO digital tools
+            </Text>
+            <View style={styles.pillRow}>
+              {digitalTools.map((tool) => (
+                <TouchableOpacity
+                  key={tool.id}
+                  style={styles.pill}
+                  onPress={() =>
+                    handleOpenExternalUrl(
+                      tool.url,
+                      'No tool URL configured.'
+                    )
+                  }
+                  activeOpacity={0.75}
+                >
+                  <Ionicons name="open-outline" size={14} color="#fff" />
+                  <Text style={styles.pillText}>{tool.title}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
         )}
+
+        {/* PREVIOUS / NEXT & COMPLETE */}
+        {!loading && !fetchError && (
+          <View style={styles.block}>
+            <Text style={styles.blockTitle}>Navigation</Text>
+            <View style={styles.pillRow}>
+              <TouchableOpacity
+                style={[styles.pill, !previousLesson && styles.pillDisabled]}
+                disabled={!previousLesson}
+                onPress={() => previousLesson && navigateToLesson(previousLesson)}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="arrow-back" size={14} color="#fff" />
+                <Text style={styles.pillText}>
+                  {previousLesson ? previousLesson.title : 'Start'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.pill, !nextLesson && styles.pillDisabled]}
+                disabled={!nextLesson}
+                onPress={() => nextLesson && navigateToLesson(nextLesson)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.pillText}>
+                  {nextLesson ? nextLesson.title : 'End'}
+                </Text>
+                <Ionicons name="arrow-forward" size={14} color="#fff" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={[styles.pillRow, { marginTop: 10 }]}>
+              <TouchableOpacity
+                style={[styles.pill, isCurrentCompleted && styles.pillActive]}
+                onPress={handleToggleComplete}
+                disabled={savingProgress}
+                activeOpacity={0.75}
+              >
+                <Ionicons
+                  name={isCurrentCompleted ? 'checkmark' : 'ellipse-outline'}
+                  size={14}
+                  color="#fff"
+                />
+                <Text style={styles.pillText}>
+                  {savingProgress
+                    ? 'Saving...'
+                    : isCurrentCompleted
+                    ? 'Completed'
+                    : 'Mark lesson as complete'}
+                </Text>
+              </TouchableOpacity>
+
+              <View style={styles.pill}>
+                <Text style={styles.pillText}>
+                  {completedLessonsCount}/{totalLessonsCount} ({completionPercent}%)
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {actionError !== '' && (
+          <Text style={styles.errorText}>{actionError}</Text>
+        )}
+
+        {/* COURSE OUTLINE */}
+        <View style={styles.block}>
+          <Text style={styles.blockTitle}>Course outline</Text>
+          <Text style={styles.mutedText}>
+            {totalLessonsCount} lessons · {completedLessonsCount} complete ({completionPercent}%)
+          </Text>
+
+          {outlineSections.map((sec) => {
+            const isExpanded = Boolean(expandedSections[sec.id]);
+            const secCompleted = sec.lessons.filter(
+              (l) => l.completed || completedIds[String(l.id)]
+            ).length;
+
+            return (
+              <View key={sec.id} style={styles.sectionWrap}>
+                <TouchableOpacity
+                  style={styles.sectionToggle}
+                  onPress={() => toggleSection(sec.id)}
+                  activeOpacity={0.75}
+                >
+                  <Ionicons
+                    name={isExpanded ? 'chevron-down' : 'chevron-forward'}
+                    size={16}
+                    color="#fff"
+                  />
+                  <Text style={styles.sectionHeading}>{sec.title}</Text>
+                  <Text style={styles.sectionCount}>
+                    {secCompleted}/{sec.lessons.length}
+                  </Text>
+                </TouchableOpacity>
+
+                {isExpanded && (
+                  <View style={styles.pillRow}>
+                    {sec.lessons.map((item) => {
+                      const isActive =
+                        String(item.id) === String(resolvedLessonId);
+                      const isDone = Boolean(
+                        item.completed || completedIds[String(item.id)]
+                      );
+
+                      return (
+                        <TouchableOpacity
+                          key={item.id}
+                          style={[
+                            styles.pill,
+                            isActive && styles.pillActive,
+                          ]}
+                          onPress={() => navigateToLesson(item)}
+                          activeOpacity={0.75}
+                        >
+                          <Ionicons
+                            name={isDone ? 'checkmark' : 'play-outline'}
+                            size={14}
+                            color="#fff"
+                          />
+                          <Text style={styles.pillText}>
+                            {item.title}
+                            {typeof item.minutes === 'number' && item.minutes > 0
+                              ? ` · ${item.minutes}m`
+                              : ''}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            );
+          })}
+
+          <View style={[styles.pillRow, { marginTop: 14 }]}>
+            <TouchableOpacity
+              style={styles.pill}
+              onPress={handleBackToCourse}
+              activeOpacity={0.75}
+            >
+              <Ionicons name="arrow-back" size={14} color="#fff" />
+              <Text style={styles.pillText}>Back to course</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -550,181 +1070,127 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? 12 : 4,
+    paddingHorizontal: 14,
+    paddingTop: Platform.OS === 'android' ? 10 : 4,
     paddingBottom: 12,
-    gap: 10,
+    gap: 12,
+    backgroundColor: '#181818',
   },
-  backButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1e1e1e',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#2c2c2c',
-    gap: 6,
-  },
-  backText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  userBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1e1e1e',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#2c2c2c',
-    gap: 6,
-    maxWidth: 190,
-  },
-  userBadgeText: {
-    color: '#e0e0e0',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  scrollContent: {
-    padding: 20,
-    paddingBottom: 40,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  typePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: '#1e1e1e',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 20,
-    gap: 6,
-  },
-  typePillText: {
-    color: '#e0e0e0',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  metaText: {
-    color: '#888',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  title: {
-    color: '#fff',
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginBottom: 20,
-  },
-  loadingBox: {
-    flexDirection: 'row',
+  backBtn: {
+    width: 34,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  topHeaderText: {
+    flex: 1,
+  },
+  topTitle: {
+    color: '#ffffff',
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  topSubtitle: {
+    color: '#9e9e9e',
+    fontSize: 12,
+    marginTop: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 40,
+    gap: 24,
+  },
+  block: {
     gap: 10,
-    padding: 30,
+  },
+  blockTitle: {
+    color: '#ffffff',
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  subBlockTitle: {
+    marginTop: 8,
+  },
+  pillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1e1e1e',
+    borderWidth: 1,
+    borderColor: '#3a3a3a',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    gap: 7,
+    maxWidth: '100%',
+  },
+  pillActive: {
+    borderColor: '#4cd964',
+    backgroundColor: '#1b2b1e',
+  },
+  pillDisabled: {
+    opacity: 0.45,
+  },
+  pillText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  bodyText: {
+    color: '#c7c7c7',
+    fontSize: 14,
+    lineHeight: 22,
+    marginTop: 2,
   },
   mutedText: {
-    color: '#888',
-    fontSize: 14,
+    color: '#9e9e9e',
+    fontSize: 13,
   },
-  mediaCard: {
-    backgroundColor: '#1e1e1e',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#2c2c2c',
-    padding: 12,
-    marginBottom: 16,
-    overflow: 'hidden',
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  errorText: {
+    color: '#ff5252',
+    fontSize: 13,
   },
   videoWrapper: {
     width: '100%',
     aspectRatio: 16 / 9,
-    borderRadius: 8,
-    overflow: 'hidden',
     backgroundColor: '#000',
+    borderRadius: 10,
+    overflow: 'hidden',
   },
   videoView: {
     width: '100%',
     height: '100%',
   },
-  placeholderWrapper: {
-    width: '100%',
-    minHeight: 180,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#151515',
-    borderRadius: 8,
-    padding: 20,
-  },
-  bodyCard: {
-    backgroundColor: '#1e1e1e',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#2c2c2c',
-    padding: 16,
-    marginBottom: 16,
-  },
-  cardHeading: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginBottom: 8,
-  },
-  cardSubtext: {
-    color: '#a0a0a0',
-    fontSize: 13,
-    lineHeight: 20,
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  bodyText: {
-    color: '#d8d8d8',
-    fontSize: 15,
-    lineHeight: 24,
-    marginBottom: 12,
-  },
-  primaryButton: {
-    backgroundColor: '#107C10',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 48,
-    borderRadius: 10,
-    gap: 8,
+  sectionWrap: {
     marginTop: 6,
+    gap: 10,
   },
-  disabledButton: {
-    opacity: 0.45,
-  },
-  primaryButtonText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: 'bold',
-  },
-  errorBox: {
+  sectionToggle: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 77, 77, 0.1)',
-    borderColor: 'rgba(255, 77, 77, 0.3)',
-    borderWidth: 1,
-    borderRadius: 10,
-    padding: 12,
     gap: 8,
-    marginBottom: 16,
+    paddingVertical: 4,
   },
-  errorText: {
-    color: '#ff4d4d',
-    fontSize: 13,
+  sectionHeading: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
     flex: 1,
+  },
+  sectionCount: {
+    color: '#9e9e9e',
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

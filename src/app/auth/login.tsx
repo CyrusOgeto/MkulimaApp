@@ -15,6 +15,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { api, endpoints } from '../../api/client';
+
 export default function LoginScreen() {
   const { redirectTo, tab } = useLocalSearchParams<{
     redirectTo?: string;
@@ -51,48 +53,32 @@ export default function LoginScreen() {
     setLoading(true);
 
     try {
-      const response = await fetch(
-        'https://mkulima.kalro.org/api/v1/auth/login/',
+      const data = await api.post<any>(
+        endpoints.auth.login,
         {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify({
-            identifier: identifier.trim(),
-            password,
-          }),
-        }
+          identifier: identifier.trim(),
+          password,
+        },
+        { auth: false }
       );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.message ||
-            data.detail ||
-            'Invalid credentials. Please try again.'
-        );
-      }
 
       // 1. SAVE THE TOKEN
       const token =
-        data.access ||
-        data.token ||
-        data.key ||
-        data.access_token ||
-        data.auth_token ||
-        data.data?.access ||
-        data.data?.token ||
-        data.data?.key ||
-        data.tokens?.access ||
+        data?.access ||
+        data?.token ||
+        data?.key ||
+        data?.access_token ||
+        data?.auth_token ||
+        data?.data?.access ||
+        data?.data?.token ||
+        data?.data?.key ||
+        data?.tokens?.access ||
         '';
 
       if (!token) {
         console.warn(
           'Login succeeded but no token found in payload:',
-          Object.keys(data),
+          data && typeof data === 'object' ? Object.keys(data) : typeof data,
           data
         );
         throw new Error(
@@ -103,9 +89,9 @@ export default function LoginScreen() {
       await SecureStore.setItemAsync('userToken', String(token));
 
       // 2. SAVE THE USER'S NAME
-      const userName = data.user?.first_name
+      const userName = data?.user?.first_name
         ? `${data.user.first_name} ${data.user.last_name || ''}`.trim()
-        : data.user?.name || data.name || data.username || 'User';
+        : data?.user?.name || data?.name || data?.username || 'User';
 
       await SecureStore.setItemAsync('userName', String(userName));
 
@@ -120,7 +106,7 @@ export default function LoginScreen() {
       }
     } catch (error: any) {
       setErrorMsg(
-        error.message || 'Something went wrong. Check your connection.'
+        error?.message || 'Something went wrong. Check your connection.'
       );
     } finally {
       setLoading(false);
