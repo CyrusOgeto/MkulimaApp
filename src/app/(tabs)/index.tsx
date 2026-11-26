@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -18,6 +18,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api, endpoints } from '../../api/client';
 import { Course, fetchCourses } from '../../../Data/coursedata';
+
+interface ProgressRecord {
+  course_slug?: string;
+  slug?: string;
+  course_title?: string;
+  completed_count?: number;
+  total_count?: number;
+  percent?: number;
+}
 
 function extractCourseList(payload: any): Course[] {
   const raw = Array.isArray(payload)
@@ -42,8 +51,35 @@ function extractCourseList(payload: any): Course[] {
     }));
 }
 
+function extractProgressRecords(payload: any): ProgressRecord[] {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.results)) return payload.results;
+  if (Array.isArray(payload?.progress)) return payload.progress;
+  if (Array.isArray(payload?.data)) return payload.data;
+  return [];
+}
+
+function isInProgressRecord(rec: ProgressRecord): boolean {
+  const pct = typeof rec.percent === 'number' ? rec.percent : null;
+  const completed =
+    typeof rec.completed_count === 'number' ? rec.completed_count : null;
+  const total = typeof rec.total_count === 'number' ? rec.total_count : null;
+
+  if (pct !== null) {
+    return pct > 0 && pct < 100;
+  }
+  if (completed !== null && total !== null && total > 0) {
+    return completed > 0 && completed < total;
+  }
+  if (completed !== null) {
+    return completed > 0;
+  }
+  return false;
+}
+
 export default function HomeScreen() {
   const [courses, setCourses] = useState<Course[]>([]);
+  const [progressRecords, setProgressRecords] = useState<ProgressRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [userName, setUserName] = useState('User');
@@ -69,7 +105,7 @@ export default function HomeScreen() {
         setLoading(false);
       }
 
-      // 2. Sync live courses from API via centralized client
+      // 2. Sync live courses and user progress from API via centralized client
       try {
         const remotePayload = await api.get<any>(endpoints.courses.list, {
           auth: false,
@@ -84,9 +120,12 @@ export default function HomeScreen() {
 
         const token = await SecureStore.getItemAsync('userToken');
         if (token && active) {
-          await api
+          const progressPayload = await api
             .get<any>(endpoints.progress.list, { signal: controller.signal })
             .catch(() => null);
+          if (active && progressPayload) {
+            setProgressRecords(extractProgressRecords(progressPayload));
+          }
         }
       } catch (err: any) {
         if (err?.name !== 'AbortError') {
@@ -107,14 +146,56 @@ export default function HomeScreen() {
     };
   }, []);
 
-  const filteredCourses = courses.filter((course) => {
+  const filteredCourses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    const titleMatch = String(course.title || '').toLowerCase().includes(q);
-    const levelMatch = String(course.level_label || '').toLowerCase().includes(q);
-    const slugMatch = String(course.slug || '').toLowerCase().includes(q);
-    return titleMatch || levelMatch || slugMatch;
-  });
+    if (!q) return courses;
+    return courses.filter((course) => {
+      const titleMatch = String(course.title || '').toLowerCase().includes(q);
+      const levelMatch = String(course.level_label || '').toLowerCase().includes(q);
+      const slugMatch = String(course.slug || '').toLowerCase().includes(q);
+      return titleMatch || levelMatch || slugMatch;
+    });
+  }, [courses, searchQuery]);
+
+  const continueLearningCourses = useMemo(() => {
+    const activeRecords = progressRecords.filter(isInProgressRecord);
+    if (activeRecords.length === 0) return [];
+
+    const courseBySlug = new Map<string, Course>();
+    for (const c of courses) {
+      if (c.slug) {
+        courseBySlug.set(String(c.slug).toLowerCase(), c);
+      }
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    const matched: Course[] = [];
+
+    for (const rec of activeRecords) {
+      const slug = String(rec.course_slug || rec.slug || '').trim();
+      if (!slug) continue;
+      const found = courseBySlug.get(slug.toLowerCase());
+      const item: Course = found
+        ? { ...found }
+        : {
+            id: slug,
+            slug,
+            title: rec.course_title || slug,
+            image: '',
+            level_label: 'In Progress',
+          };
+
+      if (q) {
+        const titleMatch = String(item.title || '').toLowerCase().includes(q);
+        const slugMatch = String(item.slug || '').toLowerCase().includes(q);
+        if (!titleMatch && !slugMatch) continue;
+      }
+
+      matched.push(item);
+    }
+
+    return matched;
+  }, [progressRecords, courses, searchQuery]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -235,9 +316,9 @@ export default function HomeScreen() {
           showsHorizontalScrollIndicator={false}
           style={styles.horizontalScroll}
         >
-          {filteredCourses.slice(0, 5).map((course, index) => (
+          {continueLearningCourses.map((course, index) => (
             <TouchableOpacity
-              key={`continue-${course.id || index}`}
+              key={`continue-${course.slug || course.id || index}`}
               style={styles.gameCard}
               activeOpacity={0.8}
               onPress={() => router.push(`/course/${course.slug}` as any)}

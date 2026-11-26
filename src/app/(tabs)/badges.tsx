@@ -9,6 +9,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -28,6 +29,16 @@ interface CourseProgressItem {
   resumeLessonId?: string;
   resumeLessonTitle?: string;
   lastUpdated?: string;
+}
+
+interface EarnedBadgeItem {
+  id: string;
+  badgeId: string;
+  courseSlug?: string;
+  courseTitle: string;
+  subjectLabel?: string;
+  level?: string;
+  earnedAt?: string;
 }
 
 function toNumber(val: any): number | undefined {
@@ -171,6 +182,48 @@ function normalizeProgressEntry(
   };
 }
 
+function normalizeBadgeEntry(raw: any, index: number): EarnedBadgeItem {
+  const badgeId = String(
+    raw?.badgeId ?? raw?.badge_id ?? raw?.code ?? raw?.id ?? `BADGE-${index + 1}`
+  );
+  const courseObj =
+    raw?.course && typeof raw.course === 'object' ? raw.course : null;
+  const courseSlug =
+    raw?.courseSlug ?? raw?.course_slug ?? courseObj?.slug ?? undefined;
+  const courseTitle = String(
+    raw?.courseTitle ??
+      raw?.course_title ??
+      raw?.title ??
+      raw?.name ??
+      courseObj?.title ??
+      'KALRO Badge'
+  );
+  const subjectLabel =
+    raw?.subjectLabel ??
+    raw?.subject_label ??
+    raw?.subject ??
+    courseObj?.subject_label ??
+    courseObj?.subject ??
+    undefined;
+  const level = raw?.level ?? courseObj?.level ?? undefined;
+  const earnedAt =
+    raw?.earnedAt ??
+    raw?.earned_at ??
+    raw?.issued_at ??
+    raw?.created_at ??
+    undefined;
+
+  return {
+    id: String(raw?.id ?? `${badgeId}-${index}`),
+    badgeId,
+    courseSlug: courseSlug ? String(courseSlug) : undefined,
+    courseTitle,
+    subjectLabel: subjectLabel ? String(subjectLabel) : undefined,
+    level: level ? String(level) : undefined,
+    earnedAt: earnedAt ? String(earnedAt) : undefined,
+  };
+}
+
 async function fetchResumeLesson(
   slug: string
 ): Promise<{ id?: string; title?: string }> {
@@ -207,6 +260,8 @@ async function fetchResumeLesson(
 export default function BadgesScreen() {
   const [username, setUsername] = useState('');
   const [items, setItems] = useState<CourseProgressItem[]>([]);
+  const [badges, setBadges] = useState<EarnedBadgeItem[]>([]);
+  const [badgeSearch, setBadgeSearch] = useState('');
   const [streakDays, setStreakDays] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -238,11 +293,20 @@ export default function BadgesScreen() {
         const storedName = await SecureStore.getItemAsync('userName');
         if (storedName) setUsername(storedName);
 
-        const [payload, compPayload, streakPayload] = await Promise.all([
-          api.progress.list(),
-          api.progress.completions().catch(() => null),
-          api.progress.streak().catch(() => null),
-        ]);
+        const [payload, compPayload, streakPayload, badgesPayload] =
+          await Promise.all([
+            api.progress.list(),
+            api.progress.completions().catch(() => null),
+            api.progress.streak().catch(() => null),
+            api.get<any>('/api/v1/badges/').catch(() => null),
+          ]);
+
+        if (badgesPayload) {
+          const rawBadges = extractList(badgesPayload);
+          setBadges(
+            rawBadges.map((b: any, idx: number) => normalizeBadgeEntry(b, idx))
+          );
+        }
 
         const rawList = extractList(payload);
         const totalReported =
@@ -344,9 +408,26 @@ export default function BadgesScreen() {
   );
 
   const earnedCount = useMemo(
-    () => items.filter((i) => i.badgeTier === 'Earned').length,
-    [items]
+    () =>
+      badges.length > 0
+        ? badges.length
+        : items.filter((i) => i.badgeTier === 'Earned').length,
+    [badges.length, items]
   );
+
+  const filteredBadges = useMemo(() => {
+    const q = badgeSearch.trim().toLowerCase();
+    if (!q) return badges;
+    return badges.filter((b) => {
+      const titleMatch = String(b.courseTitle || '').toLowerCase().includes(q);
+      const idMatch = String(b.badgeId || '').toLowerCase().includes(q);
+      const subjectMatch = String(b.subjectLabel || '')
+        .toLowerCase()
+        .includes(q);
+      const levelMatch = String(b.level || '').toLowerCase().includes(q);
+      return titleMatch || idMatch || subjectMatch || levelMatch;
+    });
+  }, [badges, badgeSearch]);
 
   const inProgressCount = useMemo(
     () => items.filter((i) => i.badgeTier === 'In Progress').length,
@@ -449,6 +530,81 @@ export default function BadgesScreen() {
             )}
           </View>
         </View>
+
+        {/* EARNED BADGES & SEARCH */}
+        {!loading && (
+          <View style={styles.block}>
+            <Text style={styles.blockTitle}>Badges ({filteredBadges.length})</Text>
+
+            <View style={styles.searchBox}>
+              <Ionicons name="search-outline" size={16} color="#9e9e9e" />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search badges by course, ID or topic..."
+                placeholderTextColor="#9e9e9e"
+                value={badgeSearch}
+                onChangeText={setBadgeSearch}
+                autoCorrect={false}
+              />
+              {badgeSearch.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => setBadgeSearch('')}
+                  activeOpacity={0.75}
+                >
+                  <Ionicons name="close-circle" size={16} color="#9e9e9e" />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {filteredBadges.length === 0 ? (
+              <Text style={styles.mutedText}>
+                {badgeSearch.trim()
+                  ? `No badges match "${badgeSearch.trim()}".`
+                  : 'No badges earned yet from /api/v1/badges/.'}
+              </Text>
+            ) : (
+              <View style={styles.listGap}>
+                {filteredBadges.map((badge) => (
+                  <TouchableOpacity
+                    key={badge.id}
+                    style={styles.badgeRow}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      if (badge.courseSlug) {
+                        router.push({
+                          pathname: '/course/[slug]',
+                          params: { slug: badge.courseSlug },
+                        });
+                      }
+                    }}
+                  >
+                    <View style={styles.courseHeader}>
+                      <View style={styles.courseTitleWrap}>
+                        <Ionicons name="ribbon" size={16} color="#4cd964" />
+                        <Text style={styles.courseTitle} numberOfLines={2}>
+                          {badge.courseTitle}
+                        </Text>
+                      </View>
+                      <View style={[styles.statusPill, styles.pillActive]}>
+                        <Text style={styles.statusPillText}>{badge.badgeId}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.metaFooter}>
+                      <Text style={styles.mutedText}>
+                        {[badge.subjectLabel, badge.level]
+                          .filter(Boolean)
+                          .join(' · ') || 'KALRO Verified Badge'}
+                      </Text>
+                      {badge.earnedAt && (
+                        <Text style={styles.mutedText}>{badge.earnedAt}</Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
 
         {/* FILTER PILLS */}
         <View style={styles.block}>
@@ -632,6 +788,31 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 17,
     fontWeight: '700',
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1e1e1e',
+    borderWidth: 1,
+    borderColor: '#3a3a3a',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 14,
+    paddingVertical: 2,
+  },
+  badgeRow: {
+    backgroundColor: '#1e1e1e',
+    borderWidth: 1,
+    borderColor: '#3a3a3a',
+    borderRadius: 12,
+    padding: 14,
+    gap: 8,
   },
   pillRow: {
     flexDirection: 'row',
