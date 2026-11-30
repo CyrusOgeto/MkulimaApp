@@ -1,53 +1,117 @@
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { Icon, Label, NativeTabs } from 'expo-router/native-tabs';
-import { useColorScheme } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-export default function AppTabs() {
-  const scheme = useColorScheme();
-  
-  // Dark theme to match the Xbox app look
+export function AppTabs() {
+  const insets = useSafeAreaInsets();
   const activeColor = '#ffffff';
-  const inactiveColor = '#888888';
+  const inactiveColor = '#8e8e8e';
   const backgroundColor = '#121212';
+  const bottomInset = Math.max(insets.bottom, 8);
 
   return (
-    <NativeTabs
-      backgroundColor={backgroundColor}
-      indicatorColor={backgroundColor}
-      labelStyle={{ selected: { color: activeColor } }}
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarShowLabel: false,
+        tabBarActiveTintColor: activeColor,
+        tabBarInactiveTintColor: inactiveColor,
+        tabBarStyle: {
+          backgroundColor,
+          borderTopColor: '#242424',
+          borderTopWidth: 1,
+          height: 54 + bottomInset,
+          paddingTop: 8,
+          paddingBottom: bottomInset,
+        },
+        tabBarItemStyle: {
+          justifyContent: 'center',
+          alignItems: 'center',
+        },
+      }}
     >
       {/* 1. Home Tab (index.tsx) */}
-      <NativeTabs.Trigger name="index">
-        <Label>Home</Label>
-        <Icon sf="house.fill" drawable="ic_menu_home">
-          <Ionicons name="home" size={24} color={activeColor} />
-        </Icon>
-      </NativeTabs.Trigger>
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: 'Home',
+          tabBarAccessibilityLabel: 'Home',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'home' : 'home-outline'}
+              size={26}
+              color={color}
+            />
+          ),
+        }}
+      />
 
       {/* 2. Badges Tab (badges.tsx) */}
-      <NativeTabs.Trigger name="badges">
-        <Label>Badges</Label>
-        <Icon sf="rosette" drawable="ic_menu_badges">
-          <MaterialCommunityIcons name="shield-star-outline" size={26} color={inactiveColor} />
-        </Icon>
-      </NativeTabs.Trigger>
+      <Tabs.Screen
+        name="badges"
+        options={{
+          title: 'Badges',
+          tabBarAccessibilityLabel: 'Badges',
+          tabBarIcon: ({ color, focused }) => (
+            <MaterialCommunityIcons
+              name={focused ? 'shield-star' : 'shield-star-outline'}
+              size={28}
+              color={color}
+            />
+          ),
+        }}
+      />
 
-      {/* 3. Courses Tab (courses.tsx) */}
-      <NativeTabs.Trigger name="courses">
-        <Label>Courses</Label>
-        <Icon sf="book.fill" drawable="ic_menu_courses">
-          <Ionicons name="book-outline" size={24} color={inactiveColor} />
-        </Icon>
-      </NativeTabs.Trigger>
+      {/* 3. AI Tab (AI.tsx) */}
+      <Tabs.Screen
+        name="AI"
+        options={{
+          title: 'AI',
+          tabBarAccessibilityLabel: 'AI',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'chatbox-ellipses' : 'chatbox-ellipses-outline'}
+              size={26}
+              color={color}
+            />
+          ),
+        }}
+      />
 
-      {/* 4. Call / About Tab (about.tsx) */}
-      <NativeTabs.Trigger name="about">
-        <Label>Call</Label>
-        <Icon sf="phone.fill" drawable="ic_menu_call">
-          <Ionicons name="call-outline" size={24} color={inactiveColor} />
-        </Icon>
-      </NativeTabs.Trigger>
+      {/* 4. Courses Tab (courses.tsx) */}
+      <Tabs.Screen
+        name="courses"
+        options={{
+          title: 'Courses',
+          tabBarAccessibilityLabel: 'Courses',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'book' : 'book-outline'}
+              size={26}
+              color={color}
+            />
+          ),
+        }}
+      />
 
-    </NativeTabs>
+      {/* 5. Call / About Tab (about.tsx) */}
+      <Tabs.Screen
+        name="about"
+        options={{
+          title: 'Call',
+          tabBarAccessibilityLabel: 'Call',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'call' : 'call-outline'}
+              size={26}
+              color={color}
+            />
+          ),
+        }}
+      />
+    </Tabs>
   );
 }
+
+export default AppTabs;

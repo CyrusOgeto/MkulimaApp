@@ -13,8 +13,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { api, endpoints } from '../../api/client';
 import { DETAILED_COURSES } from '../../../Data/detailedcourses';
+import { api, endpoints } from '../../api/client';
+import {
+  getOfflineCourse,
+  isCourseSavedOffline,
+  removeOfflineCourse,
+  saveCourseOffline,
+} from '../../api/offlineCourseStorage';
 
 interface LessonItem {
   id: string | number;
@@ -84,6 +90,9 @@ export default function CourseDetailScreen() {
     null
   );
   const [syncing, setSyncing] = useState<boolean>(false);
+  const [savedOffline, setSavedOffline] = useState<boolean>(false);
+  const [savingOffline, setSavingOffline] = useState<boolean>(false);
+  const [offlineStatus, setOfflineStatus] = useState<string>('');
 
   // 1. Find the course from the local detailedcourses.ts file
   const localCourse = useMemo(() => {
@@ -92,13 +101,43 @@ export default function CourseDetailScreen() {
     );
   }, [courseSlug]);
 
-  // Fetch live course detail & curriculum via centralized client
+  // Load saved offline course bundle if present + sync live course detail & curriculum
   useEffect(() => {
     if (!courseSlug) return;
     let active = true;
     const controller = new AbortController();
 
-    async function syncCourseFromApi() {
+    async function loadOfflineAndSyncFromApi() {
+      try {
+        const offlineBundle = await getOfflineCourse(courseSlug);
+        const alreadySaved = await isCourseSavedOffline(courseSlug);
+        if (active) {
+          setSavedOffline(alreadySaved || Boolean(offlineBundle));
+          if (offlineBundle?.course && typeof offlineBundle.course === 'object') {
+            setRemoteCourse((prev: any) => prev ?? offlineBundle.course);
+            const offlineMods = normalizeModules(offlineBundle.course);
+            if (offlineMods.length > 0) {
+              setRemoteModules((prev) => prev ?? offlineMods);
+            } else if (
+              Array.isArray(offlineBundle.lessons) &&
+              offlineBundle.lessons.length > 0
+            ) {
+              setRemoteModules((prev) =>
+                prev ?? [
+                  {
+                    id: `${courseSlug}-offline-lessons`,
+                    title: 'Course Lessons',
+                    lessons: offlineBundle.lessons,
+                  },
+                ]
+              );
+            }
+          }
+        }
+      } catch {
+        // Ignore offline read errors
+      }
+
       setSyncing(true);
       try {
         const [detailRes, curriculumRes] = await Promise.allSettled([
@@ -140,13 +179,43 @@ export default function CourseDetailScreen() {
       }
     }
 
-    void syncCourseFromApi();
+    void loadOfflineAndSyncFromApi();
 
     return () => {
       active = false;
       controller.abort();
     };
   }, [courseSlug]);
+
+  const handleToggleSaveOffline = async () => {
+    if (!courseSlug || savingOffline) return;
+
+    if (savedOffline) {
+      setSavingOffline(true);
+      setOfflineStatus('');
+      try {
+        await removeOfflineCourse(courseSlug);
+        setSavedOffline(false);
+      } finally {
+        setSavingOffline(false);
+      }
+      return;
+    }
+
+    setSavingOffline(true);
+    setOfflineStatus('Saving for offline...');
+    try {
+      await saveCourseOffline(courseSlug, (label) => {
+        setOfflineStatus(label);
+      });
+      setSavedOffline(true);
+      setOfflineStatus('');
+    } catch {
+      setOfflineStatus('Could not save offline');
+    } finally {
+      setSavingOffline(false);
+    }
+  };
 
   const course = useMemo(() => {
     if (!localCourse && !remoteCourse) return null;
@@ -291,6 +360,21 @@ export default function CourseDetailScreen() {
               </View>
             )}
           </View>
+
+          <TouchableOpacity
+            style={styles.saveOfflineButton}
+            onPress={handleToggleSaveOffline}
+            disabled={savingOffline}
+            activeOpacity={0.75}
+          >
+            <Text style={styles.saveOfflineButtonText}>
+              {savingOffline
+                ? offlineStatus || 'Saving for offline...'
+                : savedOffline
+                ? 'Saved for offline (Remove)'
+                : 'Save for offline'}
+            </Text>
+          </TouchableOpacity>
 
           {/* Tabs: Overview | Curriculum */}
           <View style={styles.tabRow}>
@@ -540,6 +624,21 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   chipText: { color: '#e0e0e0', fontSize: 12, fontWeight: '600' },
+  saveOfflineButton: {
+    backgroundColor: '#1e1e1e',
+    borderWidth: 1,
+    borderColor: '#3a3a3a',
+    borderRadius: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    marginBottom: 18,
+  },
+  saveOfflineButtonText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
   tabRow: { flexDirection: 'row', marginBottom: 20, gap: 24 },
   tabButton: {
     paddingBottom: 8,

@@ -17,6 +17,29 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api, endpoints } from '../../api/client';
 
+type ErrorKind = 'none' | 'credentials' | 'connection';
+
+function classifyLoginError(error: any): ErrorKind {
+  const status = error?.status ?? error?.response?.status;
+  if (status === 400 || status === 401 || status === 403) {
+    return 'credentials';
+  }
+
+  const msg = String(error?.message || '').toLowerCase();
+  if (
+    msg.includes('invalid') ||
+    msg.includes('credentials') ||
+    msg.includes('incorrect') ||
+    msg.includes('unauthorized') ||
+    msg.includes('401') ||
+    msg.includes('400')
+  ) {
+    return 'credentials';
+  }
+
+  return 'connection';
+}
+
 export default function LoginScreen() {
   const { redirectTo, tab } = useLocalSearchParams<{
     redirectTo?: string;
@@ -27,7 +50,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [errorKind, setErrorKind] = useState<ErrorKind>('none');
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -42,11 +65,25 @@ export default function LoginScreen() {
     }
   };
 
+  const handleSignOut = async () => {
+    setErrorKind('none');
+    setLoading(true);
+    try {
+      await Promise.all([
+        SecureStore.deleteItemAsync('userToken'),
+        SecureStore.deleteItemAsync('userName'),
+      ]);
+      setPassword('');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleLogin = async () => {
-    setErrorMsg('');
+    setErrorKind('none');
 
     if (!identifier.trim() || !password) {
-      setErrorMsg('Please enter both your email/phone and password.');
+      setErrorKind('credentials');
       return;
     }
 
@@ -105,13 +142,18 @@ export default function LoginScreen() {
         router.replace('/');
       }
     } catch (error: any) {
-      setErrorMsg(
-        error?.message || 'Something went wrong. Check your connection.'
-      );
+      setErrorKind(classifyLoginError(error));
     } finally {
       setLoading(false);
     }
   };
+
+  const inlineErrorText =
+    errorKind === 'credentials'
+      ? 'Invalid credentials'
+      : errorKind === 'connection'
+      ? "couldn't connect"
+      : '';
 
   return (
     <SafeAreaView style={styles.container}>
@@ -145,14 +187,6 @@ export default function LoginScreen() {
             </Text>
           </View>
 
-          {/* Error Message */}
-          {errorMsg ? (
-            <View style={styles.errorContainer}>
-              <Ionicons name="warning-outline" size={20} color="#ff4d4d" />
-              <Text style={styles.errorText}>{errorMsg}</Text>
-            </View>
-          ) : null}
-
           {/* Form */}
           <View style={styles.form}>
             {/* Identifier Input */}
@@ -170,7 +204,10 @@ export default function LoginScreen() {
                   placeholder="you@example.com or 07XX XXX XXX"
                   placeholderTextColor="#666"
                   value={identifier}
-                  onChangeText={setIdentifier}
+                  onChangeText={(text) => {
+                    setIdentifier(text);
+                    if (errorKind !== 'none') setErrorKind('none');
+                  }}
                   autoCapitalize="none"
                   keyboardType="email-address"
                   editable={!loading}
@@ -193,7 +230,10 @@ export default function LoginScreen() {
                   placeholder="Enter your password"
                   placeholderTextColor="#666"
                   value={password}
-                  onChangeText={setPassword}
+                  onChangeText={(text) => {
+                    setPassword(text);
+                    if (errorKind !== 'none') setErrorKind('none');
+                  }}
                   secureTextEntry={!showPassword}
                   editable={!loading}
                 />
@@ -210,10 +250,22 @@ export default function LoginScreen() {
               </View>
             </View>
 
-            {/* Forgot Password */}
-            <TouchableOpacity style={styles.forgotPassword}>
-              <Text style={styles.forgotText}>Forgot password?</Text>
-            </TouchableOpacity>
+            {/* Inline Status + Forgot Password */}
+            <View style={styles.statusRow}>
+              <Text
+                style={[
+                  styles.inlineStatusText,
+                  errorKind === 'credentials'
+                    ? styles.errorStatusText
+                    : styles.connectionStatusText,
+                ]}
+              >
+                {inlineErrorText}
+              </Text>
+              <TouchableOpacity style={styles.forgotPassword}>
+                <Text style={styles.forgotText}>Forgot password?</Text>
+              </TouchableOpacity>
+            </View>
 
             {/* Submit Button */}
             <TouchableOpacity
@@ -238,12 +290,29 @@ export default function LoginScreen() {
                 </>
               )}
             </TouchableOpacity>
+
+            {/* Sign Out Button */}
+            <TouchableOpacity
+              style={[
+                styles.signOutButton,
+                loading && styles.loginButtonDisabled,
+              ]}
+              onPress={handleSignOut}
+              disabled={loading}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.signOutButtonText}>Sign Out</Text>
+            </TouchableOpacity>
           </View>
 
           {/* Footer */}
           <View style={styles.footer}>
             <Text style={styles.footerText}>New to KALRO Mkulima?</Text>
-            <TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => router.push('/auth/signup' as any)}
+              disabled={loading}
+              activeOpacity={0.7}
+            >
               <Text style={styles.footerLink}> Create a free account</Text>
             </TouchableOpacity>
           </View>
@@ -310,22 +379,6 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: 'center',
   },
-  errorContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 77, 77, 0.1)',
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 77, 77, 0.3)',
-  },
-  errorText: {
-    color: '#ff4d4d',
-    fontSize: 14,
-    marginLeft: 8,
-    flex: 1,
-  },
   form: {
     marginBottom: 24,
   },
@@ -359,9 +412,26 @@ const styles = StyleSheet.create({
   eyeIcon: {
     padding: 8,
   },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 24,
+  },
+  inlineStatusText: {
+    fontSize: 14,
+    fontWeight: '500',
+    flexShrink: 1,
+    marginRight: 12,
+  },
+  errorStatusText: {
+    color: '#ff4d4d',
+  },
+  connectionStatusText: {
+    color: '#a0a0a0',
+  },
   forgotPassword: {
     alignSelf: 'flex-end',
-    marginBottom: 24,
   },
   forgotText: {
     color: '#107C10',
@@ -383,6 +453,22 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  signOutButton: {
+    backgroundColor: '#1e1e1e',
+    borderWidth: 1,
+    borderColor: '#3a3a3a',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 52,
+    borderRadius: 12,
+    marginTop: 12,
+  },
+  signOutButtonText: {
+    color: '#c7c7c7',
+    fontSize: 15,
+    fontWeight: '600',
   },
   footer: {
     flexDirection: 'row',

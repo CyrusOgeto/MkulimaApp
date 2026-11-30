@@ -230,6 +230,21 @@ export default function AboutScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {/* KALRO Banner */}
+        <TouchableOpacity
+          style={styles.gamePassBanner}
+          activeOpacity={0.85}
+          onPress={() => router.push('/')}
+        >
+          <View style={styles.gamePassHeader}>
+            <Ionicons name="bulb" size={24} color="#fff" />
+            <Text style={styles.gamePassTitle}>Ready to grow with KALRO?</Text>
+          </View>
+          <Text style={styles.gamePassSubtitle}>
+            Join over thousands of trainees
+          </Text>
+        </TouchableOpacity>
+
         {/* HERO */}
         <View style={styles.block}>
           <View style={styles.pillRow}>
@@ -461,6 +476,27 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 40,
     gap: 24,
+  },
+  gamePassBanner: {
+    backgroundColor: '#1a2639',
+    borderRadius: 12,
+    padding: 16,
+    overflow: 'hidden',
+  },
+  gamePassHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  gamePassTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginLeft: 8,
+  },
+  gamePassSubtitle: {
+    color: '#a0a0a0',
+    fontSize: 14,
   },
   block: {
     gap: 10,

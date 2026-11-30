@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -16,8 +16,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { api, endpoints } from '../../api/client';
 import { Course, fetchCourses } from '../../../Data/coursedata';
+import { API_ORIGIN, api, endpoints } from '../../api/client';
 
 interface ProgressRecord {
   course_slug?: string;
@@ -26,6 +26,36 @@ interface ProgressRecord {
   completed_count?: number;
   total_count?: number;
   percent?: number;
+}
+
+interface PathwayItem {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  course_count: number;
+  total_hours: number;
+  order: number;
+}
+
+function normalizeImageUrl(rawImage: any): string {
+  if (typeof rawImage !== 'string' || !rawImage.trim()) return '';
+  const trimmed = rawImage.trim();
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  if (trimmed.startsWith('/')) return `${API_ORIGIN}${trimmed}`;
+  return trimmed;
+}
+
+function toCourseItem(item: any, idx: number): Course {
+  const slug = String(item.slug ?? item.id ?? idx);
+  return {
+    ...item,
+    id: item.id ?? slug,
+    slug,
+    title: String(item.title || item.name || 'Untitled Course'),
+    image: normalizeImageUrl(item.image || item.thumbnail || item.cover_image),
+    level_label: String(item.level_label || item.level || 'Learn More'),
+  };
 }
 
 function extractCourseList(payload: any): Course[] {
@@ -41,14 +71,78 @@ function extractCourseList(payload: any): Course[] {
 
   return raw
     .filter((item: any) => item && typeof item === 'object')
-    .map((item: any, idx: number) => ({
-      ...item,
-      id: item.id ?? item.slug ?? idx,
-      slug: item.slug ?? String(item.id ?? idx),
-      title: item.title || item.name || 'Untitled Course',
-      image: item.image || item.thumbnail || item.cover_image || '',
-      level_label: item.level_label || item.level || 'Learn More',
-    }));
+    .map((item: any, idx: number) => toCourseItem(item, idx));
+}
+
+function toPathwayItem(item: any, idx: number): PathwayItem {
+  const slug = String(item.slug ?? item.id ?? idx);
+  return {
+    id: String(item.id ?? slug),
+    slug,
+    title: String(item.title || item.name || 'Untitled Pathway'),
+    summary: String(item.summary || ''),
+    course_count: Number(item.course_count ?? 0),
+    total_hours: Number(item.total_hours ?? 0),
+    order: Number(item.order ?? idx),
+  };
+}
+
+function extractPathwayList(payload: any): PathwayItem[] {
+  const raw = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.results)
+    ? payload.results
+    : Array.isArray(payload?.pathways)
+    ? payload.pathways
+    : Array.isArray(payload?.data)
+    ? payload.data
+    : [];
+
+  return raw
+    .filter((item: any) => item && typeof item === 'object')
+    .map((item: any, idx: number) => toPathwayItem(item, idx));
+}
+
+function mergePathways(
+  existing: PathwayItem[],
+  incoming: PathwayItem[]
+): PathwayItem[] {
+  const map = new Map<string, PathwayItem>();
+  for (const p of existing) {
+    map.set(String(p.slug || p.id).toLowerCase(), p);
+  }
+  for (const p of incoming) {
+    map.set(String(p.slug || p.id).toLowerCase(), p);
+  }
+  return Array.from(map.values()).sort((a, b) => a.order - b.order);
+}
+
+function resolveNextEndpoint(nextUrl: any): string | null {
+  if (typeof nextUrl !== 'string' || !nextUrl.trim()) return null;
+  const trimmed = nextUrl.trim();
+  if (trimmed.startsWith(API_ORIGIN)) {
+    return trimmed.slice(API_ORIGIN.length) || '/';
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return trimmed.startsWith('/') ? trimmed : null;
+  }
+}
+
+function mergeCourses(existing: Course[], incoming: Course[]): Course[] {
+  const map = new Map<string, Course>();
+  for (const c of existing) {
+    const key = String(c.slug || c.id || c.title).toLowerCase();
+    map.set(key, c);
+  }
+  for (const c of incoming) {
+    const key = String(c.slug || c.id || c.title).toLowerCase();
+    const prev = map.get(key);
+    map.set(key, prev ? { ...prev, ...c, image: c.image || prev.image || '' } : c);
+  }
+  return Array.from(map.values());
 }
 
 function extractProgressRecords(payload: any): ProgressRecord[] {
@@ -57,6 +151,19 @@ function extractProgressRecords(payload: any): ProgressRecord[] {
   if (Array.isArray(payload?.progress)) return payload.progress;
   if (Array.isArray(payload?.data)) return payload.data;
   return [];
+}
+
+function extractBadgeCount(payload: any): number {
+  if (Array.isArray(payload)) return payload.length;
+  if (typeof payload?.count === 'number') return payload.count;
+  const list = Array.isArray(payload?.results)
+    ? payload.results
+    : Array.isArray(payload?.badges)
+    ? payload.badges
+    : Array.isArray(payload?.data)
+    ? payload.data
+    : null;
+  return list ? list.length : 0;
 }
 
 function isInProgressRecord(rec: ProgressRecord): boolean {
@@ -77,9 +184,38 @@ function isInProgressRecord(rec: ProgressRecord): boolean {
   return false;
 }
 
+function matchesSearchQuery(course: any, q: string): boolean {
+  if (!q) return true;
+  const fields = [
+    course?.title,
+    course?.name,
+    course?.slug,
+    course?.summary,
+    course?.description,
+    course?.subject,
+    course?.subject_label,
+    course?.level,
+    course?.level_label,
+    course?.category,
+    course?.alt,
+    ...(Array.isArray(course?.value_chains) ? course.value_chains : []),
+  ];
+  return fields.some((val) => String(val || '').toLowerCase().includes(q));
+}
+
+function matchesPathwayQuery(pathway: PathwayItem, q: string): boolean {
+  if (!q) return true;
+  return [pathway.title, pathway.slug, pathway.summary].some((val) =>
+    String(val || '').toLowerCase().includes(q)
+  );
+}
+
 export default function HomeScreen() {
-  const [courses, setCourses] = useState<Course[]>([]);
+  const [initialTen, setInitialTen] = useState<Course[]>([]);
+  const [allCourses, setAllCourses] = useState<Course[]>([]);
+  const [pathways, setPathways] = useState<PathwayItem[]>([]);
   const [progressRecords, setProgressRecords] = useState<ProgressRecord[]>([]);
+  const [badgeCount, setBadgeCount] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [userName, setUserName] = useState('User');
@@ -88,44 +224,58 @@ export default function HomeScreen() {
     let active = true;
     const controller = new AbortController();
 
-    async function loadData() {
-      try {
-        const savedName = await SecureStore.getItemAsync('userName');
-        if (active && savedName) {
-          setUserName(savedName);
-        }
-      } catch {
-        console.log('Could not load user name');
-      }
-
-      // 1. Immediate offline-first local catalog
+    async function loadInitialTenAndBackgroundCatalog() {
+      // 1. Immediate offline-first local catalog (first 10)
       const localData = await fetchCourses();
-      if (active && Array.isArray(localData) && localData.length > 0) {
-        setCourses(localData);
+      const safeLocal = Array.isArray(localData)
+        ? localData.map((c, i) => toCourseItem(c, i))
+        : [];
+
+      if (active && safeLocal.length > 0) {
+        const first10Local = safeLocal.slice(0, 10);
+        setInitialTen(first10Local);
+        setAllCourses(safeLocal);
         setLoading(false);
       }
 
-      // 2. Sync live courses and user progress from API via centralized client
+      // 2. Fetch first page for the initial 10, then load remaining pages in the background
       try {
-        const remotePayload = await api.get<any>(endpoints.courses.list, {
+        const firstPayload = await api.get<any>(endpoints.courses.list, {
           auth: false,
           signal: controller.signal,
         });
         if (!active) return;
 
-        const remoteCourses = extractCourseList(remotePayload);
-        if (remoteCourses.length > 0) {
-          setCourses(remoteCourses);
-        }
+        const firstPageCourses = extractCourseList(firstPayload);
+        let catalog =
+          firstPageCourses.length > 0
+            ? mergeCourses(firstPageCourses, safeLocal)
+            : safeLocal;
 
-        const token = await SecureStore.getItemAsync('userToken');
-        if (token && active) {
-          const progressPayload = await api
-            .get<any>(endpoints.progress.list, { signal: controller.signal })
-            .catch(() => null);
-          if (active && progressPayload) {
-            setProgressRecords(extractProgressRecords(progressPayload));
-          }
+        if (catalog.length > 0) {
+          setInitialTen(catalog.slice(0, 10));
+          setAllCourses(catalog);
+        }
+        setLoading(false);
+
+        let nextPath = resolveNextEndpoint(firstPayload?.next);
+        let pageGuard = 0;
+
+        while (nextPath && active && pageGuard < 20) {
+          pageGuard += 1;
+          const nextPayload = await api.get<any>(nextPath, {
+            auth: false,
+            signal: controller.signal,
+          });
+          if (!active) return;
+
+          const pageCourses = extractCourseList(nextPayload);
+          if (pageCourses.length === 0) break;
+
+          catalog = mergeCourses(catalog, pageCourses);
+          setAllCourses(catalog);
+
+          nextPath = resolveNextEndpoint(nextPayload?.next);
         }
       } catch (err: any) {
         if (err?.name !== 'AbortError') {
@@ -138,7 +288,39 @@ export default function HomeScreen() {
       }
     }
 
-    void loadData();
+    async function loadPathways() {
+      try {
+        const pathwaysEndpoint =
+          (endpoints as any)?.pathways?.list || '/api/v1/pathways/';
+        let currentPath: string | null = pathwaysEndpoint;
+        let combined: PathwayItem[] = [];
+        let pageGuard = 0;
+
+        while (currentPath && active && pageGuard < 10) {
+          pageGuard += 1;
+          const payload = await api.get<any>(currentPath, {
+            auth: false,
+            signal: controller.signal,
+          });
+          if (!active) return;
+
+          const pageItems = extractPathwayList(payload);
+          if (pageItems.length > 0) {
+            combined = mergePathways(combined, pageItems);
+            setPathways(combined);
+          }
+
+          currentPath = resolveNextEndpoint(payload?.next);
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.warn('Could not load pathways:', err?.message);
+        }
+      }
+    }
+
+    void loadInitialTenAndBackgroundCatalog();
+    void loadPathways();
 
     return () => {
       active = false;
@@ -146,23 +328,80 @@ export default function HomeScreen() {
     };
   }, []);
 
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const controller = new AbortController();
+
+      async function syncSessionAndProgress() {
+        try {
+          const savedName = await SecureStore.getItemAsync('userName');
+          if (active && savedName) {
+            setUserName(savedName);
+          }
+        } catch {
+          console.log('Could not load user name');
+        }
+
+        try {
+          const token = await SecureStore.getItemAsync('userToken');
+          if (token && active) {
+            const badgesEndpoint =
+              (endpoints as any)?.badges?.list || '/api/v1/badges/';
+            const [progressPayload, badgesPayload] = await Promise.all([
+              api
+                .get<any>(endpoints.progress.list, { signal: controller.signal })
+                .catch(() => null),
+              api
+                .get<any>(badgesEndpoint, { signal: controller.signal })
+                .catch(() => null),
+            ]);
+            if (active && progressPayload) {
+              setProgressRecords(extractProgressRecords(progressPayload));
+            }
+            if (active && badgesPayload) {
+              setBadgeCount(extractBadgeCount(badgesPayload));
+            }
+          } else if (active) {
+            setProgressRecords([]);
+            setBadgeCount(0);
+          }
+        } catch (err: any) {
+          if (err?.name !== 'AbortError') {
+            console.warn('Could not sync user progress:', err?.message);
+          }
+        }
+      }
+
+      void syncSessionAndProgress();
+
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }, [])
+  );
+
   const filteredCourses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return courses;
-    return courses.filter((course) => {
-      const titleMatch = String(course.title || '').toLowerCase().includes(q);
-      const levelMatch = String(course.level_label || '').toLowerCase().includes(q);
-      const slugMatch = String(course.slug || '').toLowerCase().includes(q);
-      return titleMatch || levelMatch || slugMatch;
-    });
-  }, [courses, searchQuery]);
+    if (!q) {
+      return initialTen;
+    }
+    return allCourses.filter((course) => matchesSearchQuery(course, q));
+  }, [initialTen, allCourses, searchQuery]);
+
+  const filteredPathways = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return pathways;
+    return pathways.filter((p) => matchesPathwayQuery(p, q));
+  }, [pathways, searchQuery]);
 
   const continueLearningCourses = useMemo(() => {
     const activeRecords = progressRecords.filter(isInProgressRecord);
     if (activeRecords.length === 0) return [];
 
     const courseBySlug = new Map<string, Course>();
-    for (const c of courses) {
+    for (const c of allCourses) {
       if (c.slug) {
         courseBySlug.set(String(c.slug).toLowerCase(), c);
       }
@@ -185,17 +424,15 @@ export default function HomeScreen() {
             level_label: 'In Progress',
           };
 
-      if (q) {
-        const titleMatch = String(item.title || '').toLowerCase().includes(q);
-        const slugMatch = String(item.slug || '').toLowerCase().includes(q);
-        if (!titleMatch && !slugMatch) continue;
+      if (q && !matchesSearchQuery(item, q)) {
+        continue;
       }
 
       matched.push(item);
     }
 
     return matched;
-  }, [progressRecords, courses, searchQuery]);
+  }, [progressRecords, allCourses, searchQuery]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -222,7 +459,7 @@ export default function HomeScreen() {
                 <View style={styles.gBadge}>
                   <Text style={styles.gText}>G</Text>
                 </View>
-                <Text style={styles.scoreText}>140</Text>
+                <Text style={styles.scoreText}>{badgeCount}</Text>
               </View>
             </View>
           </TouchableOpacity>
@@ -234,7 +471,10 @@ export default function HomeScreen() {
             >
               <Ionicons name="phone-portrait-outline" size={20} color="#fff" />
             </TouchableOpacity>
-            <TouchableOpacity style={styles.iconButton}>
+            <TouchableOpacity
+              style={styles.iconButton}
+              onPress={() => router.push('/notifications/notifications' as any)}
+            >
               <Ionicons name="notifications-outline" size={20} color="#fff" />
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>2</Text>
@@ -334,6 +574,43 @@ export default function HomeScreen() {
               <View style={styles.cardOverlay}>
                 <Text style={styles.cardTitle} numberOfLines={1}>
                   {course.title}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        {/* Pathways Section */}
+        <Text style={[styles.sectionTitle, styles.pathwaySectionTitle]}>
+          Pathways
+        </Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.horizontalScroll}
+        >
+          {filteredPathways.map((pathway) => (
+            <TouchableOpacity
+              key={pathway.id || pathway.slug}
+              style={styles.gameCard}
+              activeOpacity={0.8}
+              onPress={() =>
+                router.push({
+                  pathname: '/course/allcourses' as any,
+                  params: { q: pathway.title },
+                })
+              }
+            >
+              <Image
+                source={require('../../../assets/images/picha.jpg')}
+                style={styles.gameImage}
+              />
+              <View style={styles.cardOverlay}>
+                <Text style={styles.cardTitle} numberOfLines={2}>
+                  {pathway.title}
+                </Text>
+                <Text style={styles.pathwayMeta} numberOfLines={1}>
+                  {pathway.course_count} courses · {pathway.total_hours}h
                 </Text>
               </View>
             </TouchableOpacity>
@@ -525,6 +802,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     paddingHorizontal: 16,
   },
+  pathwaySectionTitle: {
+    marginTop: 24,
+  },
   horizontalScroll: {
     paddingHorizontal: 16,
   },
@@ -553,5 +833,10 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 12,
     fontWeight: 'bold',
+  },
+  pathwayMeta: {
+    color: '#d0d0d0',
+    fontSize: 11,
+    marginTop: 2,
   },
 });

@@ -259,15 +259,14 @@ async function fetchResumeLesson(
 
 export default function BadgesScreen() {
   const [username, setUsername] = useState('');
+  const [isSignedIn, setIsSignedIn] = useState(true);
   const [items, setItems] = useState<CourseProgressItem[]>([]);
   const [badges, setBadges] = useState<EarnedBadgeItem[]>([]);
   const [badgeSearch, setBadgeSearch] = useState('');
   const [streakDays, setStreakDays] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [filter, setFilter] = useState<'ALL' | 'EARNED' | 'IN_PROGRESS'>('ALL');
-  const [apiCount, setApiCount] = useState<number | null>(null);
+  const [filter, setFilter] = useState<'ALL' | 'IN_PROGRESS' | 'EARNED'>('ALL');
 
   const localCoursesMap = useMemo(() => {
     const map = new Map<string, any>();
@@ -287,11 +286,14 @@ export default function BadgesScreen() {
       } else if (!silent) {
         setLoading(true);
       }
-      if (!silent) setErrorMsg('');
 
       try {
-        const storedName = await SecureStore.getItemAsync('userName');
+        const [storedName, token] = await Promise.all([
+          SecureStore.getItemAsync('userName'),
+          SecureStore.getItemAsync('userToken'),
+        ]);
         if (storedName) setUsername(storedName);
+        setIsSignedIn(Boolean(token));
 
         const [payload, compPayload, streakPayload, badgesPayload] =
           await Promise.all([
@@ -309,9 +311,6 @@ export default function BadgesScreen() {
         }
 
         const rawList = extractList(payload);
-        const totalReported =
-          typeof payload?.count === 'number' ? payload.count : rawList.length;
-        setApiCount(totalReported);
 
         const completionsBySlug = new Map<string, number>();
         if (compPayload) {
@@ -389,10 +388,8 @@ export default function BadgesScreen() {
         );
 
         setItems(hydrated);
-      } catch (err: any) {
-        if (!silent) {
-          setErrorMsg(err?.message || 'Failed to load course progress.');
-        }
+      } catch {
+        // Handled cleanly via sign-in prompt / empty states
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -502,30 +499,37 @@ export default function BadgesScreen() {
           />
         }
       >
-        {/* SUMMARY PILLS */}
+        {!loading && !isSignedIn && (
+          <TouchableOpacity
+            onPress={() => router.push('/auth/login')}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.signInPromptText}>
+              Sign in to see badges and progress
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {/* SUMMARY LIST */}
         <View style={styles.block}>
           <Text style={styles.blockTitle}>Summary</Text>
-          <View style={styles.pillRow}>
-            <View style={styles.pill}>
-              <Ionicons name="ribbon-outline" size={14} color="#4cd964" />
-              <Text style={styles.pillText}>Earned: {earnedCount}</Text>
+          <View style={styles.summaryList}>
+            <View style={styles.summaryRow}>
+              <Ionicons name="ribbon-outline" size={16} color="#9e9e9e" />
+              <Text style={styles.summaryText}>Earned: {earnedCount}</Text>
             </View>
-            <View style={styles.pill}>
-              <Ionicons name="trending-up-outline" size={14} color="#fff" />
-              <Text style={styles.pillText}>In progress: {inProgressCount}</Text>
+            <View style={styles.summaryRow}>
+              <Ionicons name="trending-up-outline" size={16} color="#9e9e9e" />
+              <Text style={styles.summaryText}>In progress: {inProgressCount}</Text>
             </View>
-            <View style={styles.pill}>
-              <Text style={styles.pillText}>Overall: {overallPercent}%</Text>
+            <View style={styles.summaryRow}>
+              <Ionicons name="stats-chart-outline" size={16} color="#9e9e9e" />
+              <Text style={styles.summaryText}>Overall: {overallPercent}%</Text>
             </View>
             {streakDays !== null && (
-              <View style={styles.pill}>
-                <Ionicons name="flame-outline" size={14} color="#4cd964" />
-                <Text style={styles.pillText}>Streak: {streakDays}d</Text>
-              </View>
-            )}
-            {apiCount !== null && (
-              <View style={styles.pill}>
-                <Text style={styles.pillText}>API records: {apiCount}</Text>
+              <View style={styles.summaryRow}>
+                <Ionicons name="flame-outline" size={16} color="#9e9e9e" />
+                <Text style={styles.summaryText}>Streak: {streakDays}d</Text>
               </View>
             )}
           </View>
@@ -560,7 +564,7 @@ export default function BadgesScreen() {
               <Text style={styles.mutedText}>
                 {badgeSearch.trim()
                   ? `No badges match "${badgeSearch.trim()}".`
-                  : 'No badges earned yet from /api/v1/badges/.'}
+                  : 'No badges earned yet.'}
               </Text>
             ) : (
               <View style={styles.listGap}>
@@ -585,7 +589,7 @@ export default function BadgesScreen() {
                           {badge.courseTitle}
                         </Text>
                       </View>
-                      <View style={[styles.statusPill, styles.pillActive]}>
+                      <View style={styles.statusPill}>
                         <Text style={styles.statusPillText}>{badge.badgeId}</Text>
                       </View>
                     </View>
@@ -606,56 +610,63 @@ export default function BadgesScreen() {
           </View>
         )}
 
-        {/* FILTER PILLS */}
-        <View style={styles.block}>
-          <Text style={styles.blockTitle}>Filter</Text>
-          <View style={styles.pillRow}>
-            <TouchableOpacity
-              style={[styles.pill, filter === 'ALL' && styles.pillActive]}
-              onPress={() => setFilter('ALL')}
-              activeOpacity={0.75}
+        {/* UNDERLINE FILTER TABS */}
+        <View style={styles.underlineTabRow}>
+          <TouchableOpacity
+            style={styles.underlineTab}
+            onPress={() => setFilter('ALL')}
+            activeOpacity={0.75}
+          >
+            <Text
+              style={[
+                styles.underlineTabText,
+                filter === 'ALL' && styles.underlineTabTextActive,
+              ]}
             >
-              <Text style={styles.pillText}>All ({items.length})</Text>
-            </TouchableOpacity>
+              All ({items.length})
+            </Text>
+            {filter === 'ALL' && <View style={styles.whiteUnderline} />}
+          </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.pill, filter === 'IN_PROGRESS' && styles.pillActive]}
-              onPress={() => setFilter('IN_PROGRESS')}
-              activeOpacity={0.75}
+          <TouchableOpacity
+            style={styles.underlineTab}
+            onPress={() => setFilter('IN_PROGRESS')}
+            activeOpacity={0.75}
+          >
+            <Text
+              style={[
+                styles.underlineTabText,
+                filter === 'IN_PROGRESS' && styles.underlineTabTextActive,
+              ]}
             >
-              <Text style={styles.pillText}>In progress ({inProgressCount})</Text>
-            </TouchableOpacity>
+              In progress ({inProgressCount})
+            </Text>
+            {filter === 'IN_PROGRESS' && (
+              <View style={styles.whiteUnderline} />
+            )}
+          </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.pill, filter === 'EARNED' && styles.pillActive]}
-              onPress={() => setFilter('EARNED')}
-              activeOpacity={0.75}
+          <TouchableOpacity
+            style={styles.underlineTab}
+            onPress={() => setFilter('EARNED')}
+            activeOpacity={0.75}
+          >
+            <Text
+              style={[
+                styles.underlineTabText,
+                filter === 'EARNED' && styles.underlineTabTextActive,
+              ]}
             >
-              <Text style={styles.pillText}>Earned ({earnedCount})</Text>
-            </TouchableOpacity>
-          </View>
+              Earned ({earnedCount})
+            </Text>
+            {filter === 'EARNED' && <View style={styles.whiteUnderline} />}
+          </TouchableOpacity>
         </View>
 
         {loading && (
           <View style={styles.loadingRow}>
             <ActivityIndicator size="small" color="#fff" />
             <Text style={styles.mutedText}>Loading progress...</Text>
-          </View>
-        )}
-
-        {!loading && errorMsg !== '' && (
-          <View style={styles.block}>
-            <Text style={styles.errorText}>{errorMsg}</Text>
-            <View style={styles.pillRow}>
-              <TouchableOpacity
-                style={styles.pill}
-                onPress={() => loadProgress(false, false)}
-                activeOpacity={0.75}
-              >
-                <Ionicons name="refresh-outline" size={14} color="#fff" />
-                <Text style={styles.pillText}>Retry</Text>
-              </TouchableOpacity>
-            </View>
           </View>
         )}
 
@@ -699,12 +710,7 @@ export default function BadgesScreen() {
                           </Text>
                         </View>
 
-                        <View
-                          style={[
-                            styles.statusPill,
-                            isEarned && styles.pillActive,
-                          ]}
-                        >
+                        <View style={styles.statusPill}>
                           <Text style={styles.statusPillText}>
                             {course.percent}% · {course.badgeTier}
                           </Text>
@@ -781,6 +787,11 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: 24,
   },
+  signInPromptText: {
+    color: '#9e9e9e',
+    fontSize: 14,
+    fontWeight: '600',
+  },
   block: {
     gap: 10,
   },
@@ -789,12 +800,22 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
   },
+  summaryList: {
+    gap: 8,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  summaryText: {
+    color: '#9e9e9e',
+    fontSize: 14,
+  },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#1e1e1e',
-    borderWidth: 1,
-    borderColor: '#3a3a3a',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -808,44 +829,40 @@ const styles = StyleSheet.create({
   },
   badgeRow: {
     backgroundColor: '#1e1e1e',
-    borderWidth: 1,
-    borderColor: '#3a3a3a',
     borderRadius: 12,
     padding: 14,
     gap: 8,
   },
-  pillRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1e1e1e',
-    borderWidth: 1,
-    borderColor: '#3a3a3a',
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    gap: 7,
-  },
-  pillActive: {
-    borderColor: '#4cd964',
-    backgroundColor: '#1b2b1e',
-  },
-  pillText: {
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '600',
-  },
   listGap: {
     gap: 12,
   },
+  underlineTabRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 24,
+    borderBottomWidth: 1,
+    borderBottomColor: '#242424',
+  },
+  underlineTab: {
+    alignItems: 'center',
+  },
+  underlineTabText: {
+    color: '#8e8e8e',
+    fontSize: 14,
+    fontWeight: '600',
+    paddingBottom: 10,
+  },
+  underlineTabTextActive: {
+    color: '#ffffff',
+    fontWeight: '700',
+  },
+  whiteUnderline: {
+    height: 2,
+    width: '100%',
+    backgroundColor: '#ffffff',
+  },
   courseRow: {
     backgroundColor: '#1e1e1e',
-    borderWidth: 1,
-    borderColor: '#3a3a3a',
     borderRadius: 12,
     padding: 14,
     gap: 10,
@@ -869,9 +886,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   statusPill: {
-    backgroundColor: '#141414',
-    borderWidth: 1,
-    borderColor: '#3a3a3a',
+    backgroundColor: '#242424',
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -906,9 +921,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-  },
-  errorText: {
-    color: '#ff5252',
-    fontSize: 13,
   },
 });

@@ -31,12 +31,12 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
+.env
+.env.*
+!.env.example
 
 # typescript
 *.tsbuildinfo
-
-example
 
 # generated native folders
 /ios
@@ -44,3 +44,10 @@ example
 
 # local scripts
 push.bat
+
+# logs
+*.log
+
+# build output
+*.apk
+*.aab
